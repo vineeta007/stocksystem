@@ -57,6 +57,7 @@ export async function POST(req) {
     const invoice = new Invoice({
       invoiceNo,
       refNo:           body.refNo || '',
+      quotationId:     body.quotationId || null,
       invoiceDate:     body.invoiceDate || new Date(),
       customerId:      body.customerId,
       clientName:      body.clientName,
