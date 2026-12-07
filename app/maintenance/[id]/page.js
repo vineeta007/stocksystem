@@ -282,6 +282,7 @@ export default function ClientDetailPage() {
   const [invoiceForm, setInvoiceForm] = useState({
     invoiceNo: '',
     refNo: '',
+    quotationId: null,
     invoiceDate: new Date().toISOString().slice(0, 10),
     projectLocation: '',
     paymentTerms: DEFAULT_TERMS.map(t => ({ ...t })),
@@ -619,6 +620,32 @@ export default function ClientDetailPage() {
     }))
   }
 
+  function invoiceFromQuotation(q) {
+    setInvoiceForm({
+      invoiceNo: '',
+      refNo: q.refNo || '',
+      quotationId: q._id,
+      invoiceDate: new Date().toISOString().slice(0, 10),
+      projectLocation: q.project || '',
+      paymentTerms: DEFAULT_TERMS.map(t => ({ ...t })),
+      items: (q.items || []).map(item => ({
+        specification: item.nama || '',
+        serialNo: '',
+        stops: String(item.jumlahUnit || 1),
+        termPercent: 0,
+        unitPrice: item.hargaPerUnit || 0,
+      })),
+    })
+    setShowInvoiceForm(true)
+    setActiveTab('invoice')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const invoiceForQuotation = q => invoices.find(inv =>
+    (inv.quotationId && inv.quotationId === q._id) ||
+    (!inv.quotationId && inv.refNo && q.refNo && inv.refNo === q.refNo)
+  )
+
   const invoiceItemsCalc = invoiceForm.items.map(item => ({
   ...item,
   amount: Math.round((item.unitPrice || 0) * (parseFloat(item.stops) || 0)),
@@ -636,6 +663,7 @@ export default function ClientDetailPage() {
     const payload = {
       customerId:      id,
       refNo:           invoiceForm.refNo,
+      quotationId:     invoiceForm.quotationId,
       invoiceDate:     invoiceForm.invoiceDate,
       clientName:      customer.customerName,
       clientAddress:   customer.address,
@@ -675,6 +703,7 @@ export default function ClientDetailPage() {
     setInvoiceForm({
       invoiceNo: '',
       refNo: '',
+      quotationId: null,
       invoiceDate: new Date().toISOString().slice(0, 10),
       projectLocation: '',
       paymentTerms: DEFAULT_TERMS.map(t => ({ ...t })),
@@ -1340,20 +1369,45 @@ export default function ClientDetailPage() {
                           </td>
                           {/* ACTIONS */}
                           <td style={{ padding: '13px 16px' }}>
-                            <button
-                              title="Download / Print PDF"
-                              onClick={() => reprintPDF(q)}
-                              style={{
-                                display: 'inline-flex', alignItems: 'center', gap: '5px',
-                                padding: '6px 12px', border: '1px solid #e5e7eb', borderRadius: '6px',
-                                background: '#fff', color: '#374151', cursor: 'pointer',
-                                fontSize: '0.75rem', fontWeight: 600, fontFamily: "'Sora', sans-serif",
-                              }}
-                              onMouseEnter={e => { e.currentTarget.style.background = '#f9fafb'; e.currentTarget.style.borderColor = '#d1d5db' }}
-                              onMouseLeave={e => { e.currentTarget.style.background = '#fff'; e.currentTarget.style.borderColor = '#e5e7eb' }}
-                            >
-                              ⬇ PDF
-                            </button>
+                            <div style={{ display: 'flex', gap: '6px' }}>
+                              <button
+                                title="Download / Print PDF"
+                                onClick={() => reprintPDF(q)}
+                                style={{
+                                  display: 'inline-flex', alignItems: 'center', gap: '5px',
+                                  padding: '6px 12px', border: '1px solid #e5e7eb', borderRadius: '6px',
+                                  background: '#fff', color: '#374151', cursor: 'pointer',
+                                  fontSize: '0.75rem', fontWeight: 600, fontFamily: "'Sora', sans-serif",
+                                }}
+                                onMouseEnter={e => { e.currentTarget.style.background = '#f9fafb'; e.currentTarget.style.borderColor = '#d1d5db' }}
+                                onMouseLeave={e => { e.currentTarget.style.background = '#fff'; e.currentTarget.style.borderColor = '#e5e7eb' }}
+                              >
+                                ⬇ PDF
+                              </button>
+                              {(() => {
+                                const linked = invoiceForQuotation(q)
+                                const cancelled = q.status === 'Cancelled' && !linked
+                                return (
+                                  <button
+                                    title={linked ? 'Invoice already created from this quotation' : 'Create an invoice from this quotation'}
+                                    disabled={cancelled}
+                                    onClick={() => linked ? setActiveTab('invoice details') : invoiceFromQuotation(q)}
+                                    style={{
+                                      display: 'inline-flex', alignItems: 'center', gap: '5px',
+                                      padding: '6px 12px', borderRadius: '6px',
+                                      border: linked ? '1px solid #bbf7d0' : '1px solid #d1d5db',
+                                      background: linked ? '#f0fdf4' : '#111',
+                                      color: linked ? '#16a34a' : '#fff',
+                                      cursor: cancelled ? 'not-allowed' : 'pointer',
+                                      opacity: cancelled ? 0.5 : 1,
+                                      fontSize: '0.75rem', fontWeight: 600, fontFamily: "'Sora', sans-serif",
+                                    }}
+                                  >
+                                    {linked ? 'INVOICED' : cancelled ? 'CANCELLED' : '→ INVOICE'}
+                                  </button>
+                                )
+                              })()}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -1390,8 +1444,13 @@ export default function ClientDetailPage() {
                   <div>
                     <label style={labelStyle}>Reference</label>
                     <input value={invoiceForm.refNo}
+                      readOnly={!!invoiceForm.quotationId}
                       onChange={e => setInvoiceForm(p => ({ ...p, refNo: e.target.value }))}
-                      placeholder="" style={inputStyle} />
+                      placeholder=""
+                      style={invoiceForm.quotationId ? { ...inputStyle, background: '#f3f4f6', color: '#6b7280', fontWeight: 700 } : inputStyle} />
+                    {invoiceForm.quotationId && (
+                      <span style={{ fontSize: '0.7rem', color: '#b45309', fontWeight: 600 }}>Linked to quotation</span>
+                    )}
                   </div>
                   <div>
                     <label style={labelStyle}>Invoice Date</label>
@@ -1588,6 +1647,11 @@ export default function ClientDetailPage() {
                         <span style={{ fontFamily: 'monospace', fontSize: '0.82rem', color: '#b45309', fontWeight: 700 }}>
                           {inv.invoiceNo || '—'}
                         </span>
+                        {inv.refNo && (
+                          <div style={{ fontFamily: 'monospace', fontSize: '0.7rem', color: '#9ca3af' }}>
+                            REF {inv.refNo}
+                          </div>
+                        )}
                       </td>
                       <td style={{ padding: '13px 16px', color: '#374151', fontSize: '0.84rem', fontWeight: 500 }}>
                         {customer.customerName}

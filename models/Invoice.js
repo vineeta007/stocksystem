@@ -19,6 +19,7 @@ const InvoiceItemSchema = new mongoose.Schema({
 const InvoiceSchema = new mongoose.Schema({
   invoiceNo:     { type: String, required: true },
   refNo:         { type: String, default: '' },
+  quotationId:   { type: mongoose.Schema.Types.ObjectId, ref: 'Quotation', default: null },
   invoiceDate:   { type: Date, default: Date.now },
   customerId:    { type: mongoose.Schema.Types.ObjectId, ref: 'Maintenance', required: true },
   clientName:    { type: String, required: true },
