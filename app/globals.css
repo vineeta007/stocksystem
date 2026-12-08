@@ -14,8 +14,11 @@
   --bg-active:   #e8e8e8;
 
   /* ── Sidebar ── */
-  --sidebar-bg:  #3a3a3a;
-  --sidebar-hover: #4a4a4a;
+  --sidebar-bg:  #f2efe8;
+  --sidebar-hover: #e9e4d9;
+  --sidebar-border: #ddd6c8;
+  --sidebar-text: #2b2b28;
+  --sidebar-text-muted: #6b675e;
 
   /* ── Red accent (primary) ── */
   --red-accent:  #CC2020;
@@ -35,8 +38,8 @@
   --text:        #111111;
   --text-muted:  #555555;
   --text-dim:    #888888;
-  --text-sidebar: #cccccc;
-  --text-sidebar-active: #ffffff;
+  --text-sidebar: #2b2b28;
+  --text-sidebar-active: #111111;
 
   /* ── Borders ── */
   --border:      #e0e0e0;

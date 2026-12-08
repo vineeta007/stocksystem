@@ -14,6 +14,8 @@ const InvoiceItemSchema = new mongoose.Schema({
   termPercent:  { type: Number, default: 0 },
   unitPrice:    { type: Number, default: 0 },
   amount:       { type: Number, default: 0 },
+  productId:    { type: mongoose.Schema.Types.ObjectId, ref: 'Product', default: null },
+  stockTaken:   { type: Number, default: 0 },
 }, { _id: true })
 
 const InvoiceSchema = new mongoose.Schema({
@@ -28,9 +30,12 @@ const InvoiceSchema = new mongoose.Schema({
   paymentTerms:  { type: [PaymentTermSchema], default: [] },
   items:         { type: [InvoiceItemSchema], default: [] },
   subTotal:      { type: Number, default: 0 },
+  discount:      { type: Number, default: 0 },
+  discountLabel: { type: String, default: 'Discount' },
   ppnPercent:    { type: Number, default: 11 },
   ppnAmount:     { type: Number, default: 0 },
   totalAmount:   { type: Number, default: 0 },
+  stockDeducted: { type: Boolean, default: false },
   status: {
     type: String,
     enum: ['Draft', 'Sent', 'Paid', 'Cancelled'],

@@ -229,14 +229,18 @@ export default function MaintenancePage() {
             </thead>
             <tbody>
               {displayedCustomers.map((c, i) => (
-                <tr key={c._id} className={c.daysUntilNextVisit !== null && c.daysUntilNextVisit <= 14 ? 'row-warning' : ''}>
+                <tr
+                  key={c._id}
+                  className={c.daysUntilNextVisit !== null && c.daysUntilNextVisit <= 14 ? 'row-warning' : ''}
+                  onClick={() => router.push(`/maintenance/${c._id}`)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) router.push(`/maintenance/${c._id}`); }}
+                  tabIndex={0}
+                  style={{ cursor: 'pointer' }}
+                  title={`Open ${c.customerName}`}
+                >
                   <td>{i + 1}</td>
                   <td>
-                    {/* ── Clickable customer name ── */}
-                    <div
-                      className="customer-name customer-name-link"
-                      onClick={() => router.push(`/maintenance/${c._id}`)}
-                    >
+                    <div className="customer-name customer-name-link">
                       {c.customerName}
                     </div>
                     <div className="customer-addr">{c.address}</div>
@@ -252,7 +256,7 @@ export default function MaintenancePage() {
                   <td className="text-center">{c.visitCount}</td>
                   <td>{warrantyBadge(c.warrantyStatus)}</td>
                   <td><span className={`status-pill status-${c.status?.toLowerCase()}`}>{c.status}</span></td>
-                  <td>
+                  <td onClick={(e) => e.stopPropagation()}>
                     <div className="action-btns">
                       <button className="btn-sm btn-visit" onClick={() => recordVisit(c._id)}>✓ Kunjungan</button>
                       <button className="btn-sm btn-edit"  onClick={() => router.push(`/maintenance/${c._id}?tab=quotations`)} title="Lihat & cetak quotation">📄 Quotes</button>

@@ -20,7 +20,7 @@ export default function ClientsPage() {
   const filtered = withBast.filter((c) => {
     if (filter === 'free')     return c.warrantyStatus === 'free'
     if (filter === 'berbayar') return c.warrantyStatus === 'berbayar'
-    if (filter === 'expired')  return !c.bastDate
+    if (filter === 'expired')  return c.warrantyExpiry && new Date(c.warrantyExpiry) < new Date()
     return true
   })
 
@@ -48,7 +48,7 @@ export default function ClientsPage() {
   </h1>
 </div>
 
-<p className="subtitle" style={{ marginBottom: '1rem' }}>Garansi: 2 kunjungan pertama gratis setelah tanggal BAST</p>
+<p className="subtitle" style={{ marginBottom: '1rem' }}>Garansi: 2 kunjungan gratis dalam 12 bulan sejak tanggal BAST (handover)</p>
 
       {/* Summary cards */}
       <div className="summary-row">
@@ -91,6 +91,7 @@ export default function ClientsPage() {
                 <th>Kota</th>
                 <th>Unit / Serial</th>
                 <th>Tanggal BAST</th>
+                <th>Garansi s/d</th>
                 <th>Kunjungan ke-1</th>
                 <th>Kunjungan ke-2</th>
                 <th>Total Kunjungan</th>
@@ -101,7 +102,7 @@ export default function ClientsPage() {
             <tbody>
               {filtered.map((c, i) => {
                 const isWarranty = c.warrantyStatus === 'free'
-                const remaining  = Math.max(0, 2 - c.visitCount)
+                const remaining  = c.freeVisitsRemaining ?? Math.max(0, 2 - c.visitCount)
                 return (
                   <tr key={c._id}>
                     <td>{i + 1}</td>
@@ -117,6 +118,11 @@ export default function ClientsPage() {
                     <td>
                       {c.bastDate
                         ? new Date(c.bastDate).toLocaleDateString('id-ID')
+                        : <span className="text-muted">—</span>}
+                    </td>
+                    <td>
+                      {c.warrantyExpiry
+                        ? new Date(c.warrantyExpiry).toLocaleDateString('id-ID')
                         : <span className="text-muted">—</span>}
                     </td>
                     <td>

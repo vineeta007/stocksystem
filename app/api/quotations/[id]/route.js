@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import dbConnect from '@/lib/dbConnect'
 import Quotation from '@/models/Quotation'
+import mongoose from 'mongoose'
 
 export async function GET(req, { params }) {
   await dbConnect()
@@ -15,20 +16,33 @@ export async function PATCH(req, { params }) {
   const { id } = await params
   const body = await req.json()
 
-  if (body.items) {
-    body.items = body.items.map((item, idx) => ({
-      ...item,
-      no: idx + 1,
-      biaya: (item.jumlahUnit || 1) * (item.hargaPerUnit || 0),
-    }))
-    const totalBiaya = body.items.reduce((s, i) => s + i.biaya, 0)
-    const ppnPercent = body.ppnPercent ?? 11
-    body.totalBiaya  = totalBiaya
-    body.ppnAmount   = Math.round(totalBiaya * ppnPercent / 100)
-    body.grandTotal  = totalBiaya + body.ppnAmount
+  const q = await Quotation.findById(id)
+  if (!q) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+
+  const contentChange = body.items !== undefined || body.discount !== undefined || body.ppnPercent !== undefined
+  if (contentChange && !['Draft', 'Sent'].includes(q.status)) {
+    return NextResponse.json({ error: 'Only Draft or Sent quotations can be revised.' }, { status: 400 })
   }
 
-  const q = await Quotation.findByIdAndUpdate(id, body, { returnDocument: 'after' })
+  if (body.items) {
+    q.items = body.items.map((item, idx) => ({
+      no:           idx + 1,
+      nama:         item.nama,
+      jumlahUnit:   item.jumlahUnit || 1,
+      tipe:         item.tipe || 'Service',
+      hargaPerUnit: item.hargaPerUnit || 0,
+      biaya:        (item.jumlahUnit || 1) * (item.hargaPerUnit || 0),
+      productId:    item.productId && mongoose.isValidObjectId(item.productId) ? item.productId : null,
+    }))
+  }
+
+  for (const key of ['clientName', 'clientAddress', 'clientPhone', 'project', 'perihal', 'quoteDate', 'validTill', 'ppnPercent', 'discount', 'discountLabel', 'status', 'syaratKondisi']) {
+    if (body[key] !== undefined) q[key] = body[key]
+  }
+
+  if (contentChange) q.revision = (q.revision || 0) + 1
+  await q.save()
+
   return NextResponse.json({ data: q })
 }
 

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/dbConnect';
 import Product from '@/models/Product';
+import StockMovement from '@/models/StockMovement';
 
 export async function GET(request, context) {
   try {
@@ -19,28 +20,34 @@ export async function PATCH(request, context) {
     await dbConnect();
     const { id } = await context.params;
     const body = await request.json();
-    const updated = await Product.findByIdAndUpdate(
-      id,
-      {
-        $set: {
-          name:         body.name,
-          category:     body.category,
-          quantity:     Number(body.quantity) || 0,
-          minStock:     Number(body.minStock) || 0,
-          price:        Number(body.price) || 0,
-          sku:          body.sku || '',
-          unit:         body.unit || 'pcs',
-          supplier:     body.supplier || '',
-          description:  body.description || '',
-          tipeItem:     body.tipeItem || 'Other',
-          lokasiGudang: body.lokasiGudang || '',
-          bisaDiklaim:  body.bisaDiklaim || false,
-        },
-      },
-      { returnDocument: 'after' }
-    );
-    if (!updated) return NextResponse.json({ success: false, error: 'Not found' }, { status: 404 });
-    return NextResponse.json({ success: true, data: updated });
+
+    const product = await Product.findById(id);
+    if (!product) return NextResponse.json({ success: false, error: 'Not found' }, { status: 404 });
+
+    const before = Number(product.quantity) || 0;
+    const fields = ['name', 'category', 'minStock', 'price', 'sku', 'unit', 'supplier', 'description', 'tipeItem', 'lokasiGudang', 'bisaDiklaim'];
+    for (const key of fields) {
+      if (body[key] !== undefined) product[key] = body[key];
+    }
+    if (body.quantity !== undefined) product.quantity = Number(body.quantity) || 0;
+
+    await product.save();
+
+    if (body.quantity !== undefined && product.quantity !== before) {
+      const delta = product.quantity - before;
+      await StockMovement.create({
+        productId: product._id,
+        productName: product.name,
+        type: 'ADJUST',
+        quantity: Math.abs(delta),
+        before,
+        after: product.quantity,
+        refType: 'manual',
+        note: `Manual stock ${delta > 0 ? 'increase' : 'decrease'}`,
+      });
+    }
+
+    return NextResponse.json({ success: true, data: product });
   } catch (err) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }
