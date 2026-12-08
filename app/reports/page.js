@@ -7,16 +7,31 @@ const TEXT   = '#d8d4c8';
 const FAINT  = '#3a3830';
 const DARK   = '#1e1e16';
 
+const TABS = [
+  { key: 'products', label: 'Products' },
+  { key: 'customers', label: 'Customer List' },
+  { key: 'visits', label: 'Successful Visits' },
+  { key: 'quotations', label: 'Quotations Sent' },
+  { key: 'paid', label: 'Paid Quotations' },
+  { key: 'pending', label: 'Pending Visits' },
+  { key: 'stock', label: 'Stock In / Out' },
+];
+
 const fmtRp = (n) =>
-  n || n === 0
-    ? `Rp ${Number(n).toLocaleString('id-ID')}`
-    : '—';
+  n || n === 0 ? `Rp ${Number(n).toLocaleString('id-ID')}` : '—';
 
 const fmtDate = (d) => {
   if (!d) return '—';
   const date = new Date(d);
   if (isNaN(date)) return '—';
   return date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+
+const fmtMonth = (d) => {
+  if (!d) return '—';
+  const date = new Date(d);
+  if (isNaN(date)) return '—';
+  return date.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
 };
 
 function statusOf(product) {
@@ -27,9 +42,17 @@ function statusOf(product) {
 }
 
 const statusColor = {
-  'Low Stock':    { bg: '#a1631c', fg: '#ffffff' },
-  'In Stock':     { bg: '#1f6b3f', fg: '#ffffff' },
+  'Low Stock': { bg: '#a1631c', fg: '#ffffff' },
+  'In Stock': { bg: '#1f6b3f', fg: '#ffffff' },
   'Out of Stock': { bg: '#9a2b2b', fg: '#ffffff' },
+  'Overdue': { bg: '#9a2b2b', fg: '#ffffff' },
+  'Due': { bg: '#a1631c', fg: '#ffffff' },
+  'Paid': { bg: '#1f6b3f', fg: '#ffffff' },
+  'Sent': { bg: '#2f5d8a', fg: '#ffffff' },
+  'Draft': { bg: '#3a3830', fg: '#ffffff' },
+  'Out': { bg: '#9a2b2b', fg: '#ffffff' },
+  'In': { bg: '#1f6b3f', fg: '#ffffff' },
+  'Adjust': { bg: '#a1631c', fg: '#ffffff' },
 };
 
 /* ---------------- Small UI bits ---------------- */
@@ -42,13 +65,13 @@ function TabButton({ active, children, onClick }) {
         background: active ? DARK : 'transparent',
         color: active ? '#ffffff' : DARK,
         border: `0.5px solid ${BORDER}`,
-        padding: '7px 16px',
-        fontSize: 9,
+        padding: '7px 12px',
+        fontSize: 8,
         fontWeight: active ? 700 : 500,
-        letterSpacing: '0.2em',
+        letterSpacing: '0.15em',
         textTransform: 'uppercase',
         cursor: 'pointer',
-        transition: 'all 0.15s ease',
+        whiteSpace: 'nowrap',
       }}
     >
       {children}
@@ -97,38 +120,223 @@ function StatusPill({ status }) {
   );
 }
 
+function Checkbox({ checked, onChange, label }) {
+  return (
+    <input
+      type="checkbox"
+      checked={checked}
+      onChange={onChange}
+      aria-label={label}
+      onClick={(e) => e.stopPropagation()}
+      style={{ cursor: 'pointer', accentColor: '#9a2b2b' }}
+    />
+  );
+}
+
+/* ---------------- Report builders ---------------- */
+
+function buildReport(tab, { products, customers, quotations, movements }) {
+  if (tab === 'products') {
+    return {
+      columns: ['#', 'Product Name', 'Category', 'Stock', 'Min Stock', 'Price', 'Status'],
+      rows: products.map((p, i) => ({
+        id: p._id,
+        cells: [i + 1, p.name || '—', p.category || '—', p.quantity ?? 0, p.minStock ?? 0, fmtRp(p.price), statusOf(p)],
+        pill: 6,
+        raw: p,
+      })),
+    };
+  }
+
+  if (tab === 'customers') {
+    return {
+      columns: ['#', 'Customer Name', 'Kota', 'Phone', 'Unit Type', 'Last Visit', 'Next Visit', 'Status'],
+      rows: customers.map((c, i) => ({
+        id: c._id,
+        cells: [i + 1, c.customerName || '—', c.kota || '—', c.phone || '—', c.unitType || '—', fmtDate(c.lastVisitDate), fmtDate(c.nextVisitDate), c.status || '—'],
+        raw: c,
+      })),
+    };
+  }
+
+  if (tab === 'visits') {
+    const rows = [];
+    customers.forEach((c) => {
+      (c.visitHistory || []).forEach((v, idx) => {
+        rows.push({
+          id: `${c._id}-${idx}`,
+          date: v.date,
+          cells: [fmtDate(v.date), c.customerName || '—', c.kota || '—', c.unitType || '—', v.warranty ? (v.warranty === 'free' ? 'Free' : 'Paid') : '—', v.notes || '—'],
+          raw: { customer: c, visit: v },
+        });
+      });
+    });
+    rows.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+    return { columns: ['Date', 'Customer', 'Kota', 'Unit Type', 'Type', 'Notes'], rows };
+  }
+
+  if (tab === 'quotations') {
+    return {
+      columns: ['#', 'Ref No', 'Rev', 'Customer', 'Project', 'Month', 'Date', 'Total', 'Status'],
+      rows: quotations.map((q, i) => ({
+        id: q._id,
+        cells: [i + 1, q.refNo || '—', q.revision || 0, q.clientName || '—', q.project || '—', fmtMonth(q.quoteDate), fmtDate(q.quoteDate), fmtRp(q.grandTotal), q.status || '—'],
+        pill: 8,
+        raw: q,
+      })),
+    };
+  }
+
+  if (tab === 'paid') {
+    const paid = quotations.filter((q) => q.status === 'Paid');
+    return {
+      columns: ['#', 'Month', 'Ref No', 'Customer', 'Project', 'Date', 'Total'],
+      rows: paid.map((q, i) => ({
+        id: q._id,
+        cells: [i + 1, fmtMonth(q.quoteDate), q.refNo || '—', q.clientName || '—', q.project || '—', fmtDate(q.quoteDate), fmtRp(q.grandTotal)],
+        raw: q,
+      })),
+    };
+  }
+
+  if (tab === 'pending') {
+    const now = Date.now();
+    const rows = customers
+      .filter((c) => c.nextVisitDate)
+      .map((c) => {
+        const due = new Date(c.nextVisitDate).getTime();
+        return {
+          id: c._id,
+          dueDate: due,
+          cells: [
+            fmtDate(c.nextVisitDate),
+            fmtMonth(c.nextVisitDate),
+            c.customerName || '—',
+            c.kota || '—',
+            c.unitType || '—',
+            c.phone || '—',
+            due < now ? 'Overdue' : 'Due',
+          ],
+          pill: 6,
+          raw: c,
+        };
+      })
+      .sort((a, b) => a.dueDate - b.dueDate);
+    return { columns: ['Next Visit', 'Month', 'Customer', 'Area', 'Unit Type', 'Phone', 'Status'], rows };
+  }
+
+  if (tab === 'stock') {
+    return {
+      columns: ['#', 'Date', 'Product', 'Type', 'Qty', 'Before', 'After', 'Reference', 'Note'],
+      rows: movements.map((m, i) => ({
+        id: m._id,
+        cells: [i + 1, fmtDate(m.date), m.productName || '—', m.type || '—', m.quantity ?? 0, m.before ?? '—', m.after ?? '—', m.refNo || '—', m.note || '—'],
+        pill: 3,
+        raw: m,
+      })),
+    };
+  }
+
+  return { columns: [], rows: [] };
+}
+
+/* ---------------- Generic table ---------------- */
+
+function ReportTable({ report, tab, selected, toggleRow, toggleAll, emptyText }) {
+  if (report.rows.length === 0) {
+    return <div style={{ color: FAINT, fontSize: 11, padding: '40px 0', textAlign: 'center' }}>{emptyText || 'No data found.'}</div>;
+  }
+
+  const allChecked = report.rows.every((r) => selected[`${tab}:${r.id}`]);
+  const someChecked = report.rows.some((r) => selected[`${tab}:${r.id}`]);
+
+  return (
+    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+      <thead>
+        <tr style={{ borderBottom: `0.5px solid ${BORDER}` }}>
+          <th style={{ width: 28, padding: '10px 4px' }}>
+            <Checkbox
+              checked={allChecked}
+              onChange={() => toggleAll(tab, report.rows.map((r) => r.id), !allChecked)}
+              label="Select all rows"
+            />
+          </th>
+          {report.columns.map((h) => (
+            <th key={h} style={{ textAlign: 'left', padding: '10px 8px', color: FAINT, fontSize: 9, letterSpacing: '0.12em', textTransform: 'uppercase', fontWeight: 400 }}>
+              {h}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {report.rows.map((row, idx) => (
+          <tr key={row.id || idx} style={{ borderBottom: `0.5px solid ${BORDER}` }}>
+            <td style={{ padding: '10px 4px' }}>
+              <Checkbox
+                checked={!!selected[`${tab}:${row.id}`]}
+                onChange={() => toggleRow(tab, row.id)}
+                label={`Select row ${idx + 1}`}
+              />
+            </td>
+            {row.cells.map((cell, cIdx) => (
+              <td key={cIdx} style={{ padding: '10px 8px', color: cIdx === 0 ? FAINT : TEXT, fontWeight: cIdx === 1 && (tab === 'products' || tab === 'customers') ? 500 : 400 }}>
+                {row.pill === cIdx ? <StatusPill status={String(cell)} /> : String(cell ?? '—')}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+      {someChecked && (
+        <tfoot>
+          <tr>
+            <td colSpan={report.columns.length + 1} style={{ padding: '8px 8px', color: FAINT, fontSize: 9 }}>
+              Exports will include the selected rows only.
+            </td>
+          </tr>
+        </tfoot>
+      )}
+    </table>
+  );
+}
+
 /* ---------------- Main Page ---------------- */
 
 export default function ReportsPage() {
-  const [tab, setTab] = useState('products'); // 'products' | 'customers'
+  const [tab, setTab] = useState('products');
   const [products, setProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
+  const [quotations, setQuotations] = useState([]);
+  const [movements, setMovements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState(null);
-  const [expanded, setExpanded] = useState({});
+  const [selected, setSelected] = useState({});
 
-  // Fetches the latest products + customers, updates state, and returns them
-  // directly so callers (like the export buttons) can use the fresh data
-  // right away without waiting on a state update.
   async function fetchData(isBackground = false) {
     if (!isBackground) setLoading(true);
     setError(null);
     try {
-      const [pRes, cRes] = await Promise.all([
+      const [pRes, cRes, qRes, mRes] = await Promise.all([
         fetch('/api/products', { cache: 'no-store' }),
         fetch('/api/maintenance', { cache: 'no-store' }),
+        fetch('/api/quotations', { cache: 'no-store' }),
+        fetch('/api/stock-movements', { cache: 'no-store' }),
       ]);
-      const pJson = await pRes.json();
-      const cJson = await cRes.json();
-      const freshProducts = pJson.data || [];
-      const freshCustomers = cJson.data || [];
-      setProducts(freshProducts);
-      setCustomers(freshCustomers);
-      return { products: freshProducts, customers: freshCustomers };
+      const [pJson, cJson, qJson, mJson] = await Promise.all([pRes.json(), cRes.json(), qRes.json(), mRes.json()]);
+      const fresh = {
+        products: pJson.data || [],
+        customers: cJson.data || [],
+        quotations: qJson.data || [],
+        movements: mJson.data || [],
+      };
+      setProducts(fresh.products);
+      setCustomers(fresh.customers);
+      setQuotations(fresh.quotations);
+      setMovements(fresh.movements);
+      return fresh;
     } catch (err) {
       setError(err.message || 'Failed to load data');
-      return { products, customers };
+      return { products, customers, quotations, movements };
     } finally {
       if (!isBackground) setLoading(false);
     }
@@ -136,26 +344,18 @@ export default function ReportsPage() {
 
   useEffect(() => {
     let cancelled = false;
-
     async function load(isBackground = false) {
       if (cancelled) return;
       await fetchData(isBackground);
     }
-
-    // initial load (shows the loading state)
     load(false);
-
-    // quiet background refresh every 5s
     const interval = setInterval(() => load(true), 5000);
-
-    // instant refresh whenever the tab regains focus/visibility
     const onFocus = () => load(true);
     const onVisibility = () => {
       if (document.visibilityState === 'visible') load(true);
     };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibility);
-
     return () => {
       cancelled = true;
       clearInterval(interval);
@@ -164,80 +364,96 @@ export default function ReportsPage() {
     };
   }, []);
 
-  const toggleExpand = (id) =>
-    setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
+  const data = useMemo(
+    () => ({ products, customers, quotations, movements }),
+    [products, customers, quotations, movements]
+  );
+  const report = useMemo(() => buildReport(tab, data), [tab, data]);
+
+  const toggleRow = (tabKey, id) =>
+    setSelected((prev) => {
+      const key = `${tabKey}:${id}`;
+      const next = { ...prev };
+      if (next[key]) delete next[key];
+      else next[key] = true;
+      return next;
+    });
+
+  const toggleAll = (tabKey, ids, check) =>
+    setSelected((prev) => {
+      const next = { ...prev };
+      ids.forEach((id) => {
+        if (check) next[`${tabKey}:${id}`] = true;
+        else delete next[`${tabKey}:${id}`];
+      });
+      return next;
+    });
+
+  const clearSelection = () =>
+    setSelected((prev) => {
+      const next = { ...prev };
+      Object.keys(next).forEach((k) => { if (k.startsWith(`${tab}:`)) delete next[k]; });
+      return next;
+    });
+
+  const isEmpty = report.rows.length === 0;
+  const selectedCount = report.rows.filter((r) => selected[`${tab}:${r.id}`]).length;
 
   /* ---------- Excel export ---------- */
   const downloadExcel = async () => {
     setDownloading(true);
     try {
-      const { products: freshProducts, customers: freshCustomers } = await fetchData(true);
+      const fresh = await fetchData(true);
+      const freshReport = buildReport(tab, fresh);
+      const hasSel = hasSelection(selected, tab);
+      const rows = freshReport.rows.filter((r) => !hasSel || selected[`${tab}:${r.id}`]);
       const XLSX = await import('xlsx');
+      const objects = rows.map((r) => {
+        const o = {};
+        freshReport.columns.forEach((col, i) => { o[col] = r.cells[i]; });
+        return o;
+      });
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(objects.length ? objects : [{ 'No rows selected': '' }]), 'Report');
 
       if (tab === 'products') {
-        const productRows = freshProducts.map((p, i) => ({
-          '#': i + 1,
-          'Product Name': p.name,
-          'Category': p.category || '',
-          'Stock': p.quantity,
-          'Min Stock': p.minStock,
-          'Price': p.price,
-          'Status': statusOf(p),
-        }));
-
+        const chosen = new Set(rows.map((r) => r.raw._id));
         const remarkRows = [];
-        freshProducts.forEach((p) => {
-          (p.remarks || []).forEach((r) => {
-            remarkRows.push({
-              'Product Name': p.name,
-              'Customer Name': r.customerName,
-              'Quantity Sold': r.quantitySold,
-              'Amount (Rp)': r.amount,
-              'Note': r.note || '',
-              'Date': fmtDate(r.date),
-            });
-          });
+        fresh.products.forEach((p) => {
+          if (hasSel && !chosen.has(p._id)) return;
+          (p.remarks || []).forEach((r) => remarkRows.push({
+            'Product Name': p.name,
+            'Customer Name': r.customerName,
+            'Quantity Sold': r.quantitySold,
+            'Amount (Rp)': r.amount,
+            'Note': r.note || '',
+            'Date': fmtDate(r.date),
+          }));
         });
-
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(productRows), 'Products');
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(remarkRows.length ? remarkRows : [{ 'No remarks yet': '' }]), 'Sales Remarks');
-        XLSX.writeFile(wb, `products-report-${Date.now()}.xlsx`);
-      } else {
-        const rows = freshCustomers.map((c, i) => ({
-          '#': i + 1,
-          'Customer Name': c.customerName,
-          'Address': c.address || '',
-          'Kota': c.kota || '',
-          'Phone': c.phone || '',
-          'Unit Type': c.unitType || '',
-          'Serial Number': c.serialNumber || '',
-          'Last Visit': fmtDate(c.lastVisitDate),
-          'Next Visit': fmtDate(c.nextVisitDate),
-          'Visit Count': c.visitCount,
-          'Status': c.status,
-        }));
-
-        const visitRows = [];
-        freshCustomers.forEach((c) => {
-          (c.visitHistory || []).forEach((v, i) => {
-            visitRows.push({
-              'Customer Name': c.customerName,
-              'Visit #': i + 1,
-              'Date': fmtDate(v.date),
-              'Notes': v.notes || '',
-            });
-          });
-        });
-
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Customer List');
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(visitRows.length ? visitRows : [{ 'No visit history yet': '' }]), 'Visit History');
-        XLSX.writeFile(wb, `customer-list-${Date.now()}.xlsx`);
       }
+
+      if (tab === 'customers') {
+        const chosen = new Set(rows.map((r) => r.raw._id));
+        const visitRows = [];
+        fresh.customers.forEach((c) => {
+          if (hasSel && !chosen.has(c._id)) return;
+          (c.visitHistory || []).forEach((v, i) => visitRows.push({
+            'Customer Name': c.customerName,
+            'Visit #': i + 1,
+            'Date': fmtDate(v.date),
+            'Type': v.warranty || '',
+            'Notes': v.notes || '',
+          }));
+        });
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(visitRows.length ? visitRows : [{ 'No visit history yet': '' }]), 'Visit History');
+      }
+
+      XLSX.writeFile(wb, `${tab}-report-${Date.now()}.xlsx`);
     } catch (err) {
       console.error('Excel export failed:', err);
-      alert('Excel export failed: ' + (err?.message || 'Unknown error') + '\n\nCheck the console for the full stack trace.');
+      alert('Excel export failed: ' + (err?.message || 'Unknown error'));
     } finally {
       setDownloading(false);
     }
@@ -247,129 +463,30 @@ export default function ReportsPage() {
   const downloadPDF = async () => {
     setDownloading(true);
     try {
-      const { products: freshProducts, customers: freshCustomers } = await fetchData(true);
+      const fresh = await fetchData(true);
+      const freshReport = buildReport(tab, fresh);
+      const hasSel = hasSelection(selected, tab);
+      const rows = freshReport.rows.filter((r) => !hasSel || selected[`${tab}:${r.id}`]);
       const { jsPDF } = await import('jspdf');
       const autoTable = (await import('jspdf-autotable')).default;
-
       const doc = new jsPDF({ orientation: 'landscape' });
-
-      if (tab === 'products') {
-        doc.setFontSize(14);
-        doc.text('Products Report', 14, 14);
-
-        autoTable(doc, {
-          startY: 20,
-          head: [['#', 'Product Name', 'Category', 'Stock', 'Min Stock', 'Price', 'Status']],
-          body: freshProducts.map((p, i) => [
-            i + 1,
-            String(p.name || '-'),
-            String(p.category || '-'),
-            Number(p.quantity) || 0,
-            Number(p.minStock) || 0,
-            fmtRp(p.price),
-            statusOf(p),
-          ]),
-          styles: { fontSize: 8 },
-          headStyles: { fillColor: [30, 30, 22] },
-        });
-
-        let y = doc.lastAutoTable.finY + 10;
-        freshProducts.forEach((p) => {
-          if (!p.remarks || p.remarks.length === 0) return;
-          if (y > 180) { doc.addPage(); y = 14; }
-
-          doc.setFontSize(10);
-          doc.text(String(p.name || 'Unnamed Product'), 14, y);
-          y += 4;
-
-          autoTable(doc, {
-            startY: y,
-            head: [['Customer Name', 'Qty Sold', 'Amount', 'Note', 'Date']],
-            body: p.remarks.map((r) => [
-              String(r.customerName || '-'),
-              Number(r.quantitySold) || 0,
-              fmtRp(r.amount),
-              String(r.note || '-'),
-              fmtDate(r.date),
-            ]),
-            styles: { fontSize: 7 },
-            headStyles: { fillColor: [70, 70, 60] },
-            margin: { left: 14 },
-          });
-
-          y = doc.lastAutoTable.finY + 10;
-        });
-
-        doc.save(`products-report-${Date.now()}.pdf`);
-      } else {
-        doc.setFontSize(14);
-        doc.text('Customer List', 14, 14);
-
-        autoTable(doc, {
-          startY: 20,
-          head: [['#', 'Customer Name', 'Address', 'Kota', 'Phone', 'Unit Type', 'Serial Number', 'Last Visit', 'Next Visit', 'Visit Count', 'Status']],
-          body: freshCustomers.map((c, i) => [
-            i + 1,
-            String(c.customerName || '-'),
-            String(c.address || '-'),
-            String(c.kota || '-'),
-            String(c.phone || '-'),
-            String(c.unitType || '-'),
-            String(c.serialNumber || '-'),
-            fmtDate(c.lastVisitDate),
-            fmtDate(c.nextVisitDate),
-            Number(c.visitCount) || 0,
-            String(c.status || '-'),
-          ]),
-          styles: { fontSize: 7 },
-          headStyles: { fillColor: [30, 30, 22] },
-        });
-
-        const customersWithHistory = freshCustomers.filter((c) => (c.visitHistory || []).length > 0);
-
-        if (customersWithHistory.length > 0) {
-          doc.addPage();
-          doc.setFontSize(14);
-          doc.text('Visit History', 14, 14);
-
-          let y = 22;
-          customersWithHistory.forEach((c) => {
-            const history = c.visitHistory || [];
-            if (y > 175) { doc.addPage(); y = 14; }
-
-            doc.setFontSize(10);
-            doc.text(String(c.customerName || 'Unnamed Customer'), 14, y);
-            y += 4;
-
-            autoTable(doc, {
-              startY: y,
-              head: [['#', 'Date', 'Notes']],
-              body: history.map((v, i) => [
-                i + 1,
-                fmtDate(v.date),
-                String(v.notes || '-'),
-              ]),
-              styles: { fontSize: 7 },
-              headStyles: { fillColor: [70, 70, 60] },
-              margin: { left: 14 },
-            });
-
-            y = doc.lastAutoTable.finY + 10;
-          });
-        }
-
-        doc.save(`customer-list-${Date.now()}.pdf`);
-      }
+      doc.setFontSize(14);
+      doc.text(TABS.find((t) => t.key === tab)?.label || 'Report', 14, 14);
+      autoTable(doc, {
+        startY: 20,
+        head: [freshReport.columns],
+        body: rows.map((r) => r.cells.map((c) => String(c ?? '—'))),
+        styles: { fontSize: 8 },
+        headStyles: { fillColor: [30, 30, 22] },
+      });
+      doc.save(`${tab}-report-${Date.now()}.pdf`);
     } catch (err) {
       console.error('PDF export failed:', err);
-      alert('PDF export failed: ' + (err?.message || 'Unknown error') + '\n\nCheck the console for the full stack trace.');
+      alert('PDF export failed: ' + (err?.message || 'Unknown error'));
     } finally {
       setDownloading(false);
     }
   };
-
-  const isEmpty = tab === 'products' ? products.length === 0 : customers.length === 0;
-
 
   return (
     <div style={{ minHeight: '100vh' }}>
@@ -380,16 +497,20 @@ export default function ReportsPage() {
       </div>
 
       <div style={{ padding: '16px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <TabButton active={tab === 'products'} onClick={() => setTab('products')}>Products</TabButton>
-          <TabButton active={tab === 'customers'} onClick={() => setTab('customers')}>Customer List</TabButton>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {TABS.map((t) => (
+            <TabButton key={t.key} active={tab === t.key} onClick={() => setTab(t.key)}>{t.label}</TabButton>
+          ))}
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          {tab === 'products' && (
-            <ActionButton onClick={downloadPDF} disabled={loading || downloading || isEmpty}>
-              {downloading ? 'Fetching Latest…' : 'Download PDF'}
-            </ActionButton>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {selectedCount > 0 && (
+            <button onClick={clearSelection} style={{ background: 'transparent', border: 'none', color: '#9a2b2b', fontSize: 9, letterSpacing: '0.1em', textTransform: 'uppercase', cursor: 'pointer' }}>
+              Clear {selectedCount} selected
+            </button>
           )}
+          <ActionButton onClick={downloadPDF} disabled={loading || downloading || isEmpty}>
+            {downloading ? 'Fetching Latest…' : 'Download PDF'}
+          </ActionButton>
           <ActionButton onClick={downloadExcel} disabled={loading || downloading || isEmpty}>
             {downloading ? 'Fetching Latest…' : 'Download Excel'}
           </ActionButton>
@@ -397,137 +518,23 @@ export default function ReportsPage() {
       </div>
 
       <div style={{ padding: '0 24px 40px' }}>
-        {loading && (
-          <div style={{ color: FAINT, fontSize: 11, padding: '40px 0', textAlign: 'center' }}>Loading…</div>
-        )}
-
-        {!loading && error && (
-          <div style={{ color: '#e05c5c', fontSize: 11, padding: '40px 0', textAlign: 'center' }}>{error}</div>
-        )}
-
-        {!loading && !error && tab === 'products' && (
-          <ProductsTable products={products} expanded={expanded} toggleExpand={toggleExpand} />
-        )}
-
-        {!loading && !error && tab === 'customers' && (
-          <CustomersTable customers={customers} />
+        {loading && <div style={{ color: FAINT, fontSize: 11, padding: '40px 0', textAlign: 'center' }}>Loading…</div>}
+        {!loading && error && <div style={{ color: '#e05c5c', fontSize: 11, padding: '40px 0', textAlign: 'center' }}>{error}</div>}
+        {!loading && !error && (
+          <ReportTable
+            report={report}
+            tab={tab}
+            selected={selected}
+            toggleRow={toggleRow}
+            toggleAll={toggleAll}
+            emptyText={tab === 'stock' ? 'No stock movements yet. Movements appear after a stock change or invoice.' : undefined}
+          />
         )}
       </div>
     </div>
   );
 }
 
-/* ---------------- Products Table ---------------- */
-
-function ProductsTable({ products, expanded, toggleExpand }) {
-  if (products.length === 0) {
-    return <div style={{ color: FAINT, fontSize: 11, padding: '40px 0', textAlign: 'center' }}>No products found.</div>;
-  }
-
-  return (
-    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-      <thead>
-        <tr style={{ borderBottom: `0.5px solid ${BORDER}` }}>
-          {['#', 'Product Name', 'Category', 'Stock', 'Min Stock', 'Price', 'Status', ''].map((h) => (
-            <th key={h} style={{ textAlign: 'left', padding: '10px 8px', color: FAINT, fontSize: 9, letterSpacing: '0.15em', textTransform: 'uppercase', fontWeight: 400 }}>
-              {h}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {products.map((p, i) => {
-          const isOpen = !!expanded[p._id];
-          const remarks = p.remarks || [];
-          return (
-            <>
-              <tr
-                key={p._id}
-                onClick={() => toggleExpand(p._id)}
-                style={{ borderBottom: `0.5px solid ${BORDER}`, cursor: 'pointer' }}
-              >
-                <td style={{ padding: '10px 8px', color: FAINT }}>{i + 1}</td>
-                <td style={{ padding: '10px 8px', color: TEXT, fontWeight: 500 }}>{p.name}</td>
-                <td style={{ padding: '10px 8px', color: TEXT }}>{p.category || '—'}</td>
-                <td style={{ padding: '10px 8px', color: TEXT }}>{p.quantity}</td>
-                <td style={{ padding: '10px 8px', color: FAINT }}>{p.minStock}</td>
-                <td style={{ padding: '10px 8px', color: TEXT }}>{fmtRp(p.price)}</td>
-                <td style={{ padding: '10px 8px' }}><StatusPill status={statusOf(p)} /></td>
-                <td style={{ padding: '10px 8px', color: FAINT, fontSize: 10 }}>
-                  {remarks.length > 0 ? (isOpen ? '▲' : `▼ ${remarks.length}`) : ''}
-                </td>
-              </tr>
-              {isOpen && remarks.length > 0 && (
-                <tr key={`${p._id}-remarks`}>
-                  <td colSpan={8} style={{ padding: '0 8px 16px 32px', background: 'rgba(255,255,255,0.02)' }}>
-                    <div style={{ fontSize: 8, letterSpacing: '0.15em', color: FAINT, textTransform: 'uppercase', margin: '10px 0 6px' }}>
-                      Customers who bought this
-                    </div>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
-                      <thead>
-                        <tr>
-                          {['Customer Name', 'Qty Sold', 'Amount', 'Note', 'Date'].map((h) => (
-                            <th key={h} style={{ textAlign: 'left', padding: '4px 8px', color: FAINT, fontSize: 8, textTransform: 'uppercase', fontWeight: 400 }}>
-                              {h}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {remarks.map((r) => (
-                          <tr key={r._id}>
-                            <td style={{ padding: '4px 8px', color: TEXT }}>{r.customerName}</td>
-                            <td style={{ padding: '4px 8px', color: TEXT }}>{r.quantitySold}</td>
-                            <td style={{ padding: '4px 8px', color: TEXT }}>{fmtRp(r.amount)}</td>
-                            <td style={{ padding: '4px 8px', color: FAINT }}>{r.note || '—'}</td>
-                            <td style={{ padding: '4px 8px', color: FAINT }}>{fmtDate(r.date)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </td>
-                </tr>
-              )}
-            </>
-          );
-        })}
-      </tbody>
-    </table>
-  );
-}
-
-/* ---------------- Customers Table ---------------- */
-
-function CustomersTable({ customers }) {
-  if (customers.length === 0) {
-    return <div style={{ color: FAINT, fontSize: 11, padding: '40px 0', textAlign: 'center' }}>No customers found.</div>;
-  }
-
-  return (
-    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-      <thead>
-        <tr style={{ borderBottom: `0.5px solid ${BORDER}` }}>
-          {['#', 'Customer Name', 'Kota', 'Phone', 'Unit Type', 'Last Visit', 'Next Visit', 'Status'].map((h) => (
-            <th key={h} style={{ textAlign: 'left', padding: '10px 8px', color: FAINT, fontSize: 9, letterSpacing: '0.15em', textTransform: 'uppercase', fontWeight: 400 }}>
-              {h}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {customers.map((c, i) => (
-          <tr key={c._id} style={{ borderBottom: `0.5px solid ${BORDER}` }}>
-            <td style={{ padding: '10px 8px', color: FAINT }}>{i + 1}</td>
-            <td style={{ padding: '10px 8px', color: TEXT, fontWeight: 500 }}>{c.customerName}</td>
-            <td style={{ padding: '10px 8px', color: TEXT }}>{c.kota || '—'}</td>
-            <td style={{ padding: '10px 8px', color: TEXT }}>{c.phone || '—'}</td>
-            <td style={{ padding: '10px 8px', color: TEXT }}>{c.unitType || '—'}</td>
-            <td style={{ padding: '10px 8px', color: FAINT }}>{fmtDate(c.lastVisitDate)}</td>
-            <td style={{ padding: '10px 8px', color: FAINT }}>{fmtDate(c.nextVisitDate)}</td>
-            <td style={{ padding: '10px 8px', color: TEXT }}>{c.status}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
+function hasSelection(selected, tab) {
+  return Object.keys(selected).some((k) => k.startsWith(`${tab}:`));
 }

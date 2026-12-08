@@ -7,6 +7,7 @@ const QuotationItemSchema = new mongoose.Schema({
   tipe:        { type: String, default: 'Service' },
   hargaPerUnit:{ type: Number, default: 0 },
   biaya:       { type: Number, default: 0 },
+  productId:   { type: mongoose.Schema.Types.ObjectId, ref: 'Product', default: null },
 }, { _id: true })
 
 const QuotationSchema = new mongoose.Schema({
@@ -21,9 +22,13 @@ const QuotationSchema = new mongoose.Schema({
   validTill:    { type: Date },
   items:        { type: [QuotationItemSchema], default: [] },
   ppnPercent:   { type: Number, default: 11 },
+  subTotal:     { type: Number, default: 0 },
+  discount:     { type: Number, default: 0 },
+  discountLabel:{ type: String, default: 'Discount' },
   totalBiaya:   { type: Number, default: 0 },
   ppnAmount:    { type: Number, default: 0 },
   grandTotal:   { type: Number, default: 0 },
+  revision:     { type: Number, default: 0 },
   status: {
     type: String,
     enum: ['Draft', 'Sent', 'Paid', 'Cancelled'],
@@ -47,9 +52,15 @@ QuotationSchema.pre('save', async function () {
     const count = await mongoose.models.Quotation.countDocuments()
     this.refNo = `TDE-${year}-${String(count + 1).padStart(4, '0')}`
   }
-  // recalculate totals
-  this.totalBiaya = this.items.reduce((s, i) => s + (i.biaya || 0), 0)
-  this.ppnAmount  = Math.round(this.totalBiaya * (this.ppnPercent / 100))
+  // recalculate totals: discount is applied before PPN
+  this.subTotal = this.items.reduce((s, i) => {
+    const line = (i.jumlahUnit || 1) * (i.hargaPerUnit || 0)
+    i.biaya = line
+    return s + line
+  }, 0)
+  this.discount = Math.min(Math.max(0, Number(this.discount) || 0), this.subTotal)
+  this.totalBiaya = this.subTotal - this.discount
+  this.ppnAmount  = Math.round(this.totalBiaya * ((this.ppnPercent ?? 11) / 100))
   this.grandTotal = this.totalBiaya + this.ppnAmount
 })
 

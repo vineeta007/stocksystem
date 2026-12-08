@@ -263,6 +263,9 @@ export default function ClientDetailPage() {
   const [quotations, setQuotations] = useState([])
   const [qLoading, setQLoading]     = useState(false)
   const [visits, setVisits]         = useState([])
+  const [editingQuoteId, setEditingQuoteId] = useState(null)
+  const [quoteDiscount, setQuoteDiscount]   = useState(0)
+  const [quoteDiscountLabel, setQuoteDiscountLabel] = useState('')
 
   const [editingVisits, setEditingVisits] = useState(false)
   const [visitForm, setVisitForm]         = useState([])
@@ -287,6 +290,9 @@ export default function ClientDetailPage() {
     projectLocation: '',
     paymentTerms: DEFAULT_TERMS.map(t => ({ ...t })),
     items: [],
+    discount: 0,
+    discountLabel: '',
+    ppnPercent: 11,
   })
 
    const [nextRefNo, setNextRefNo] = useState('')
@@ -308,6 +314,7 @@ export default function ClientDetailPage() {
       status:       c.status       || 'New',
       notes:        c.notes        || '',
       perihal:      c.perihal      || '',
+      bastDate:     c.bastDate ? new Date(c.bastDate).toISOString().slice(0, 10) : '',
     })
     setComments(c.comments     || [])
     setVisits(c.visitHistory   || [])
@@ -425,18 +432,21 @@ export default function ClientDetailPage() {
     markCartDirty(cartItems.filter((_, i) => i !== idx))
   }
 
-  const cartTotal = cartItems.reduce((s, i) => s + (i.jumlahUnit * i.hargaPerUnit), 0)
-  const cartPPN   = Math.round(cartTotal * 0.11)
-  const cartGrand = cartTotal + cartPPN
+  const cartSubTotal = cartItems.reduce((s, i) => s + (i.jumlahUnit * i.hargaPerUnit), 0)
+  const cartDiscount = Math.min(Math.max(0, Number(quoteDiscount) || 0), cartSubTotal)
+  const cartTotal    = cartSubTotal
+  const cartPPN      = Math.round((cartSubTotal - cartDiscount) * 0.11)
+  const cartGrand    = cartSubTotal - cartDiscount + cartPPN
 
   async function generatePDF() {
     if (cartItems.length === 0) return alert('Cart is empty!')
     setGenerating(true)
 
     const logoBase64 = await fetchLogoBase64()
+    const isEditing  = Boolean(editingQuoteId)
 
-    const res = await fetch('/api/quotations', {
-      method: 'POST',
+    const res = await fetch(isEditing ? `/api/quotations/${editingQuoteId}` : '/api/quotations', {
+      method: isEditing ? 'PATCH' : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         customerId:    id,
@@ -447,8 +457,12 @@ export default function ClientDetailPage() {
         totalBiaya:    cartTotal,
         ppn:           cartPPN,
         grandTotal:    cartGrand,
+        discount:      cartDiscount,
+        discountLabel: quoteDiscountLabel,
+        ppnPercent:    11,
         items:         cartItems.map((item, idx) => ({
           no:           idx + 1,
+          productId:    item.productId || null,
           nama:         item.nama,
           jumlahUnit:   item.jumlahUnit,
           tipe:         item.tipe,
@@ -487,6 +501,9 @@ export default function ClientDetailPage() {
     })
     setCartItems([])
     setCartSaved(true)
+    setEditingQuoteId(null)
+    setQuoteDiscount(0)
+    setQuoteDiscountLabel('')
     setGenerating(false)
     setActiveTab('quotations')
     fetchQuotations()
@@ -496,7 +513,12 @@ export default function ClientDetailPage() {
   async function generateDraftPDF() {
     if (cartItems.length === 0) return
     const logoBase64 = await fetchLogoBase64()
-    const html = generatePDFHTML(customer, cartItems, { refNo: nextRefNo || 'DRAFT' }, logoBase64)
+    const html = generatePDFHTML(customer, cartItems, {
+      refNo: nextRefNo || 'DRAFT',
+      discount: cartDiscount,
+      discountLabel: quoteDiscountLabel,
+      ppnPercent: 11,
+    }, logoBase64)
     const win  = window.open('', '_blank')
     if (!win) { alert('Popup was blocked.'); return }
     win.document.write(html)
@@ -529,9 +551,10 @@ export default function ClientDetailPage() {
     let initialForm = (visits || []).map(v => ({
       date:  toInputDate(v.date),
       notes: v.notes || '',
+      warranty: v.warranty || '',
     }))
     if (initialForm.length === 0 && customer.lastVisitDate) {
-      initialForm = [{ date: toInputDate(customer.lastVisitDate), notes: '' }]
+      initialForm = [{ date: toInputDate(customer.lastVisitDate), notes: '', warranty: '' }]
     }
     setVisitForm(initialForm)
     setVisitMeta({
@@ -542,7 +565,7 @@ export default function ClientDetailPage() {
   }
 
   function cancelEditVisits() { setEditingVisits(false) }
-  function addVisitRow() { setVisitForm([...visitForm, { date: '', notes: '' }]) }
+  function addVisitRow() { setVisitForm([...visitForm, { date: '', notes: '', warranty: '' }]) }
   function updateVisitRow(idx, field, value) {
     setVisitForm(visitForm.map((v, i) => i === idx ? { ...v, [field]: value } : v))
   }
@@ -550,7 +573,7 @@ export default function ClientDetailPage() {
 
   async function saveVisits() {
     setSavingVisits(true)
-    const cleanedVisits = visitForm.filter(v => v.date).map(v => ({ date: v.date, notes: v.notes || '' }))
+    const cleanedVisits = visitForm.filter(v => v.date).map(v => ({ date: v.date, notes: v.notes || '', warranty: v.warranty || undefined }))
     const sorted = [...cleanedVisits].sort((a, b) => new Date(b.date) - new Date(a.date))
     const derivedLastVisit = sorted[0]?.date || visitMeta.lastVisitDate || null
     const derivedNextVisit = derivedLastVisit ? addMonths(derivedLastVisit, 6) : null
@@ -577,6 +600,29 @@ export default function ClientDetailPage() {
       body: JSON.stringify({ status }),
     })
     fetchQuotations()
+  }
+
+  function editQuotation(q) {
+    setEditingQuoteId(q._id)
+    setCartItems((q.items || []).map(item => ({
+      productId:    item.productId || null,
+      nama:         item.nama || '',
+      jumlahUnit:   item.jumlahUnit || 1,
+      tipe:         item.tipe || 'Service',
+      hargaPerUnit: item.hargaPerUnit || 0,
+      biaya:        (item.jumlahUnit || 1) * (item.hargaPerUnit || 0),
+    })))
+    setQuoteDiscount(q.discount || 0)
+    setQuoteDiscountLabel(q.discountLabel || '')
+    setCartSaved(true)
+    setActiveTab('cart')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  function cancelQuoteEdit() {
+    setEditingQuoteId(null)
+    setQuoteDiscount(0)
+    setQuoteDiscountLabel('')
   }
   // ── Invoice handlers ──────────────────────────────────────────────────────
   function addInvoiceItem() {
@@ -629,12 +675,16 @@ export default function ClientDetailPage() {
       projectLocation: q.project || '',
       paymentTerms: DEFAULT_TERMS.map(t => ({ ...t })),
       items: (q.items || []).map(item => ({
+        productId:    item.productId || null,
         specification: item.nama || '',
         serialNo: '',
         stops: String(item.jumlahUnit || 1),
         termPercent: 0,
         unitPrice: item.hargaPerUnit || 0,
       })),
+      discount: q.discount || 0,
+      discountLabel: q.discountLabel || '',
+      ppnPercent: q.ppnPercent ?? 11,
     })
     setShowInvoiceForm(true)
     setActiveTab('invoice')
@@ -651,8 +701,9 @@ export default function ClientDetailPage() {
   amount: Math.round((item.unitPrice || 0) * (parseFloat(item.stops) || 0)),
 }))
   const invoiceSubTotal = invoiceItemsCalc.reduce((s, i) => s + i.amount, 0)
-  const invoicePPN      = Math.round(invoiceSubTotal * 0.11)
-  const invoiceTotal    = invoiceSubTotal + invoicePPN
+  const invoiceDiscount = Math.min(Math.max(0, Number(invoiceForm.discount) || 0), invoiceSubTotal)
+  const invoicePPN      = Math.round((invoiceSubTotal - invoiceDiscount) * (invoiceForm.ppnPercent ?? 11) / 100)
+  const invoiceTotal    = invoiceSubTotal - invoiceDiscount + invoicePPN
 
   async function generateInvoice() {
     if (invoiceForm.items.length === 0) return alert('Add at least one item')
@@ -670,6 +721,9 @@ export default function ClientDetailPage() {
       projectLocation: invoiceForm.projectLocation,
       paymentTerms:    invoiceForm.paymentTerms,
       items:           invoiceForm.items,
+      discount:        invoiceDiscount,
+      discountLabel:   invoiceForm.discountLabel,
+      ppnPercent:      invoiceForm.ppnPercent ?? 11,
     }
 
     const res  = await fetch('/api/invoices', {
@@ -697,6 +751,11 @@ export default function ClientDetailPage() {
     win.focus()
     setTimeout(() => { win.print() }, 600)
 
+    const warnings = json.stockWarnings || []
+    if (warnings.length > 0) {
+      setTimeout(() => alert(`Invoice saved, but stock is short:\n\n${warnings.join('\n')}`), 1200)
+    }
+
     setGeneratingInvoice(false)
     setShowInvoiceForm(false)
     setActiveTab('invoice details')
@@ -708,6 +767,9 @@ export default function ClientDetailPage() {
       projectLocation: '',
       paymentTerms: DEFAULT_TERMS.map(t => ({ ...t })),
       items: [],
+      discount: 0,
+      discountLabel: '',
+      ppnPercent: 11,
     })
     fetchInvoices()
     fetchNextInvoiceNo()
@@ -754,6 +816,7 @@ export default function ClientDetailPage() {
   // ── Draft row: cart items shown in Quotations tab ─────────────────────────
   const hasDraftCart = cartItems.length > 0
   const draftTotal   = cartGrand
+  const editingQuote = quotations.find(q => q._id === editingQuoteId)
 
   return (
     <>
@@ -860,17 +923,18 @@ export default function ClientDetailPage() {
                   { label: 'ADDRESS',field: 'address' },
                   { label: 'UNIT',   field: 'unitType' },
                   { label: 'SERIAL', field: 'serialNumber' },
+                  { label: 'BAST DATE (HANDOVER)', field: 'bastDate', type: 'date' },
                   { label: 'PERIHAL',field: 'perihal' },
-                ].map(({ label, field }) => (
+                ].map(({ label, field, type }) => (
                   <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #f3f4f6' }}>
                     <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#9ca3af', letterSpacing: '0.08em' }}>{label}</span>
                     {editing && field ? (
-                      <input value={editForm[field] || ''}
+                      <input type={type || 'text'} value={editForm[field] || ''}
                         onChange={e => setEditForm({ ...editForm, [field]: e.target.value })}
                         style={{ border: '1px solid #e5e7eb', borderRadius: '6px', padding: '4px 8px', fontSize: '0.82rem', color: '#111', textAlign: 'right', width: '55%' }} />
                     ) : (
                       <span style={{ fontSize: '0.85rem', color: field ? '#111' : '#9ca3af', fontWeight: field ? 500 : 400 }}>
-                        {field ? (customer[field] || '—') : '—'}
+                        {field ? (type === 'date' ? fmt(customer[field]) : (customer[field] || '—')) : '—'}
                       </span>
                     )}
                   </div>
@@ -878,7 +942,10 @@ export default function ClientDetailPage() {
 
                 {[
                   { label: 'NO. PENAWARAN', value: quotations[0]?.refNo || nextRefNo || '—' },
-                  { label: 'BAST DATE',      value: fmt(customer.bastDate) },
+                  { label: 'WARRANTY',       value: customer.warrantyStatus === 'free'
+                    ? `Free · ${customer.freeVisitsRemaining ?? 0} visit(s) left`
+                    : 'Paid / Berbayar' },
+                  { label: 'WARRANTY UNTIL', value: fmt(customer.warrantyExpiry) },
                   { label: 'LAST VISIT',     value: fmt(customer.lastVisitDate) },
                   { label: 'NEXT VISIT',     value: fmt(customer.nextVisitDate) },
                   { label: 'STATUS',         value: customer.status },
@@ -949,11 +1016,25 @@ export default function ClientDetailPage() {
                 {cartItems.length > 0 && (
                   <button onClick={generatePDF} disabled={generatingPDF}
                     style={{ ...darkBtn, background: '#CC2020' }}>
-                    {generatingPDF ? 'Generating...' : '📄 Generate PDF'}
+                    {generatingPDF ? 'Generating...' : editingQuoteId ? '💾 Save Revision & Print' : '📄 Generate PDF'}
                   </button>
                 )}
               </div>
             </div>
+
+            {editingQuoteId && (
+              <div style={{
+                background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px',
+                padding: '10px 14px', marginBottom: '14px', fontSize: '0.82rem', color: '#1e40af',
+                display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap',
+              }}>
+                ✏ Editing {editingQuote?.refNo || 'quotation'} — saving keeps the same ref no. and adds a revision mark.
+                <button onClick={cancelQuoteEdit} style={{
+                  marginLeft: 'auto', background: 'none', border: 'none', color: '#1e40af',
+                  fontWeight: 700, cursor: 'pointer', fontSize: '0.78rem',
+                }}>Cancel edit</button>
+              </div>
+            )}
 
             {!cartSaved && cartItems.length > 0 && (
               <div style={{
@@ -1049,10 +1130,24 @@ export default function ClientDetailPage() {
                     </tbody>
                   </table>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', gap: '10px', marginTop: '12px', flexWrap: 'wrap' }}>
+                  <div>
+                    <label style={labelStyle}>Discount label</label>
+                    <input value={quoteDiscountLabel}
+                      onChange={e => setQuoteDiscountLabel(e.target.value)}
+                      placeholder="e.g. Promo"
+                      style={{ ...inputStyle, width: '150px' }} />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Discount (Rp)</label>
+                    <input type="number" min="0" value={quoteDiscount}
+                      onChange={e => setQuoteDiscount(parseFloat(e.target.value) || 0)}
+                      style={{ ...inputStyle, width: '150px' }} />
+                  </div>
                   <div style={{ border: '1px solid #e5e7eb', borderRadius: '10px', padding: '16px 24px', minWidth: '280px' }}>
                     {[
                       { label: 'Total Biaya', val: fmtRp(cartTotal) },
+                      ...(cartDiscount > 0 ? [{ label: quoteDiscountLabel ? `Diskon (${quoteDiscountLabel})` : 'Diskon', val: `-${fmtRp(cartDiscount)}` }] : []),
                       { label: 'PPN 11%',     val: fmtRp(cartPPN) },
                     ].map(({ label, val }) => (
                       <div key={label} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0',
@@ -1091,7 +1186,7 @@ export default function ClientDetailPage() {
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
                 <thead>
                   <tr style={{ background: '#f9fafb', borderBottom: '1px solid #e5e7eb' }}>
-                    {['#', 'DATE', 'NOTES', editingVisits ? '' : null].filter(h => h !== null).map(h => (
+                    {['#', 'DATE', 'NOTES', 'TYPE', editingVisits ? '' : null].filter(h => h !== null).map(h => (
                       <th key={h || 'actions'} style={{ padding: '10px 16px', textAlign: 'left', color: '#9ca3af',
                         fontSize: '0.72rem', fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' }}>{h}</th>
                     ))}
@@ -1100,18 +1195,27 @@ export default function ClientDetailPage() {
                 <tbody>
                   {!editingVisits ? (
                     visits.length === 0 ? (
-                      <tr><td colSpan={3} style={{ padding: '2.5rem', textAlign: 'center', color: '#9ca3af' }}>No visit history yet.</td></tr>
+                      <tr><td colSpan={4} style={{ padding: '2.5rem', textAlign: 'center', color: '#9ca3af' }}>No visit history yet.</td></tr>
                     ) : visits.map((v, i) => (
                       <tr key={i} style={{ borderBottom: i < visits.length - 1 ? '1px solid #f3f4f6' : 'none' }}>
                         <td style={{ padding: '12px 16px', color: '#9ca3af' }}>{i + 1}</td>
                         <td style={{ padding: '12px 16px', color: '#111', fontWeight: 500 }}>{fmt(v.date)}</td>
                         <td style={{ padding: '12px 16px', color: '#374151' }}>{v.notes || '—'}</td>
+                        <td style={{ padding: '12px 16px' }}>
+                          {v.warranty === 'free' ? (
+                            <span className="badge badge-info">Free</span>
+                          ) : v.warranty === 'paid' ? (
+                            <span className="badge badge-amber">Paid</span>
+                          ) : (
+                            <span style={{ color: '#9ca3af', fontSize: '0.78rem' }}>—</span>
+                          )}
+                        </td>
                       </tr>
                     ))
                   ) : (
                     <>
                       {visitForm.length === 0 ? (
-                        <tr><td colSpan={4} style={{ padding: '2rem', textAlign: 'center', color: '#9ca3af' }}>No visits yet. Add one below.</td></tr>
+                        <tr><td colSpan={5} style={{ padding: '2rem', textAlign: 'center', color: '#9ca3af' }}>No visits yet. Add one below.</td></tr>
                       ) : visitForm.map((v, i) => (
                         <tr key={i} style={{ borderBottom: i < visitForm.length - 1 ? '1px solid #f3f4f6' : 'none' }}>
                           <td style={{ padding: '10px 16px', color: '#9ca3af' }}>{i + 1}</td>
@@ -1124,6 +1228,9 @@ export default function ClientDetailPage() {
                             <input value={v.notes} onChange={e => updateVisitRow(i, 'notes', e.target.value)}
                               placeholder="Notes" style={{ ...inputStyle, width: '100%', minWidth: '160px' }} />
                           </td>
+                          <td style={{ padding: '10px 16px', color: '#6b7280', fontSize: '0.78rem' }}>
+                            {v.warranty || '—'}
+                          </td>
                           <td style={{ padding: '10px 16px' }}>
                             <button onClick={() => removeVisitRow(i)}
                               style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626', fontSize: '1rem' }}>✕</button>
@@ -1131,7 +1238,7 @@ export default function ClientDetailPage() {
                         </tr>
                       ))}
                       <tr>
-                        <td colSpan={4} style={{ padding: '10px 16px' }}>
+                        <td colSpan={5} style={{ padding: '10px 16px' }}>
                           <button onClick={addVisitRow} style={outlineBtn}>+ Add Visit</button>
                         </td>
                       </tr>
@@ -1185,7 +1292,7 @@ export default function ClientDetailPage() {
               <p style={{ color: '#6b7280', fontSize: '0.85rem', margin: 0 }}>
                 {quotations.length + (hasDraftCart ? 1 : 0)} quotation{(quotations.length + (hasDraftCart ? 1 : 0)) !== 1 ? 's' : ''} for <strong>{customer.customerName}</strong>
               </p>
-              <button onClick={() => setActiveTab('cart')} style={darkBtn}>+ New Quote</button>
+              <button onClick={() => { cancelQuoteEdit(); setActiveTab('cart') }} style={darkBtn}>+ New Quote</button>
             </div>
 
             <div style={{ border: '1px solid #e5e7eb', borderRadius: '10px', overflow: 'hidden' }}>
@@ -1331,6 +1438,13 @@ export default function ClientDetailPage() {
                           <td style={{ padding: '13px 16px' }}>
                             <span style={{ fontFamily: 'monospace', fontSize: '0.82rem', color: '#b45309', fontWeight: 700 }}>
                               {q.refNo || '—'}
+                              {q.revision ? (
+                                <span style={{
+                                  marginLeft: '6px', fontSize: '0.62rem', background: '#eff6ff', color: '#1e40af',
+                                  border: '1px solid #bfdbfe', borderRadius: '4px', padding: '1px 6px',
+                                  fontFamily: "'Sora', sans-serif", fontWeight: 600, letterSpacing: '0.06em',
+                                }}>REV. {q.revision}</span>
+                              ) : null}
                             </span>
                           </td>
                           {/* CLIENT */}
@@ -1370,6 +1484,20 @@ export default function ClientDetailPage() {
                           {/* ACTIONS */}
                           <td style={{ padding: '13px 16px' }}>
                             <div style={{ display: 'flex', gap: '6px' }}>
+                              {['Draft', 'Sent'].includes(q.status) && (
+                                <button
+                                  title="Edit quotation (same ref no., new revision)"
+                                  onClick={() => editQuotation(q)}
+                                  style={{
+                                    display: 'inline-flex', alignItems: 'center', gap: '5px',
+                                    padding: '6px 10px', border: '1px solid #e5e7eb', borderRadius: '6px',
+                                    background: '#fff', color: '#374151', cursor: 'pointer',
+                                    fontSize: '0.75rem', fontWeight: 600, fontFamily: "'Sora', sans-serif",
+                                  }}
+                                >
+                                  ✏ EDIT
+                                </button>
+                              )}
                               <button
                                 title="Download / Print PDF"
                                 onClick={() => reprintPDF(q)}
@@ -1508,6 +1636,23 @@ export default function ClientDetailPage() {
                   </div>
                 </div>
 
+                {/* Discount */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '20px', maxWidth: '560px' }}>
+                  <div>
+                    <label style={labelStyle}>Discount label</label>
+                    <input value={invoiceForm.discountLabel}
+                      onChange={e => setInvoiceForm(p => ({ ...p, discountLabel: e.target.value }))}
+                      placeholder="e.g. Promo"
+                      style={inputStyle} />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Discount (Rp)</label>
+                    <input type="number" min="0" value={invoiceForm.discount}
+                      onChange={e => setInvoiceForm(p => ({ ...p, discount: parseFloat(e.target.value) || 0 }))}
+                      style={inputStyle} />
+                  </div>
+                </div>
+
                 {/* Line items */}
                 <div style={{ marginBottom: '16px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
@@ -1583,7 +1728,8 @@ export default function ClientDetailPage() {
                     <div style={{ border: '1px solid #e5e7eb', borderRadius: '10px', padding: '14px 20px', minWidth: '260px' }}>
                       {[
                         { label: 'Sub Total', val: fmtRp(invoiceSubTotal) },
-                        { label: 'PPN 11%',   val: fmtRp(invoicePPN) },
+                        ...(invoiceDiscount > 0 ? [{ label: invoiceForm.discountLabel ? `Discount (${invoiceForm.discountLabel})` : 'Discount', val: `-${fmtRp(invoiceDiscount)}` }] : []),
+                        { label: `PPN ${invoiceForm.ppnPercent ?? 11}%`, val: fmtRp(invoicePPN) },
                       ].map(({ label, val }) => (
                         <div key={label} style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', fontSize: '0.82rem', color: '#374151' }}>
                           <span>{label}</span><span>{val}</span>

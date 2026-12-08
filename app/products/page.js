@@ -10,6 +10,14 @@ function statusStyle(quantity, minStock) {
 
 const EMPTY_FORM = { name: '', category: '', stock: '', minStock: '', price: '', sku: '' };
 
+const STANDARD_CATEGORIES = [
+  'Maintenance Service',
+  'Trouble',
+  'Transportation and Accommodation (outside Jakarta)',
+  'Cleaning',
+  'Training',
+];
+
 export default function ProductsPage() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -136,6 +144,7 @@ export default function ProductsPage() {
   }
 
   const categories = ['All', ...new Set(products.map(p => p.category).filter(Boolean))];
+  const categoryOptions = [...new Set([...STANDARD_CATEGORIES, ...categories.slice(1)])];
 
   const filtered = products.filter(p => {
     const matchCat = category === 'All' || p.category === category;
@@ -383,16 +392,32 @@ export default function ProductsPage() {
             ].map(f => (
               <div key={f.key} style={{ marginBottom: 16 }}>
                 <div style={{ fontSize: 10, letterSpacing: '0.15em', color: '#888888', textTransform: 'uppercase', marginBottom: 6, fontWeight: 600 }}>{f.label}</div>
-                <input
-                  type={f.type || 'text'} placeholder={f.placeholder} value={form[f.key]}
-                  onChange={e => setForm(prev => ({ ...prev, [f.key]: e.target.value }))}
-                  style={{
-                    width: '100%', background: '#3d4a5c', border: 'none',
-                    borderRadius: 6, padding: '10px 14px', color: '#ffffff',
-                    fontSize: 14, outline: 'none', boxSizing: 'border-box',
-                    fontFamily: "'Sora', sans-serif",
-                  }}
-                />
+                {f.key === 'category' ? (
+                  <select
+                    value={form.category}
+                    onChange={e => setForm(prev => ({ ...prev, category: e.target.value }))}
+                    style={{
+                      width: '100%', background: '#3d4a5c', border: 'none',
+                      borderRadius: 6, padding: '10px 14px', color: '#ffffff',
+                      fontSize: 14, outline: 'none', boxSizing: 'border-box',
+                      fontFamily: "'Sora', sans-serif",
+                    }}
+                  >
+                    <option value="">Select category...</option>
+                    {categoryOptions.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                ) : (
+                  <input
+                    type={f.type || 'text'} placeholder={f.placeholder} value={form[f.key]}
+                    onChange={e => setForm(prev => ({ ...prev, [f.key]: e.target.value }))}
+                    style={{
+                      width: '100%', background: '#3d4a5c', border: 'none',
+                      borderRadius: 6, padding: '10px 14px', color: '#ffffff',
+                      fontSize: 14, outline: 'none', boxSizing: 'border-box',
+                      fontFamily: "'Sora', sans-serif",
+                    }}
+                  />
+                )}
               </div>
             ))}
             <div style={{ display: 'flex', gap: 10, marginTop: 24 }}>

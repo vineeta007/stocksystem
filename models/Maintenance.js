@@ -1,8 +1,9 @@
 import mongoose from 'mongoose'
 
 const VisitSchema = new mongoose.Schema({
-  date:  { type: Date, default: Date.now },
-  notes: { type: String },
+  date:     { type: Date, default: Date.now },
+  notes:    { type: String },
+  warranty: { type: String, enum: ['free', 'paid'] },
 }, { _id: true, timestamps: false })
 
 const CommentSchema = new mongoose.Schema({

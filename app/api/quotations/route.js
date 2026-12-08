@@ -36,11 +36,8 @@ export async function POST(req) {
       tipe:         item.tipe || 'Service',
       hargaPerUnit: item.hargaPerUnit || 0,
       biaya:        (item.jumlahUnit || 1) * (item.hargaPerUnit || 0),
+      productId:    item.productId && mongoose.isValidObjectId(item.productId) ? item.productId : null,
     }))
-
-    const totalBiaya = items.reduce((s, i) => s + i.biaya, 0)
-    const ppnAmount  = Math.round(totalBiaya * 0.11)
-    const grandTotal = totalBiaya + ppnAmount
 
     // Atomically get the next global sequence number (1P, 2P, 3P, ...)
     const counter = await Counter.findOneAndUpdate(
@@ -63,9 +60,9 @@ export async function POST(req) {
       project:       body.project       || '',
       refNo,
       items,
-      totalBiaya,
-      ppnAmount,
-      grandTotal,
+      ppnPercent:    body.ppnPercent ?? 11,
+      discount:      Math.max(0, Number(body.discount) || 0),
+      discountLabel: body.discountLabel || 'Discount',
     })
     await quotation.save()
 

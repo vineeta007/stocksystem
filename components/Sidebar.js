@@ -22,6 +22,7 @@ const NAV = [
   { items: [
     { label: '📊 Reports',         href: '/reports' },
     { label: '⚙️ Settings',        href: '/settings' },
+    { label: '👤 My Account',      href: '/account' },
   ]},
 ];
 
@@ -47,8 +48,8 @@ export default function Sidebar() {
   return (
     <aside style={{
       width: '260px', flexShrink: 0,
-      background: '#3a3a3a',
-      borderRight: '1px solid rgba(0,0,0,0.15)',
+      background: 'var(--sidebar-bg)',
+      borderRight: '1px solid var(--sidebar-border)',
       display: 'flex', flexDirection: 'column',
       height: '100vh',
       fontFamily: "'Sora', sans-serif",
@@ -75,15 +76,15 @@ export default function Sidebar() {
                     display: 'block', padding: '13px 20px',
                     fontSize: '22px', fontWeight: active ? 700 : 600,
                     fontFamily: "'Cormorant Garamond', serif",
-                    color: active ? '#ffffff' : '#cccccc',
+                    color: active ? 'var(--text-sidebar-active)' : 'var(--text-sidebar)',
                     textDecoration: 'none',
                     borderLeft: `3px solid ${active ? '#CC2020' : 'transparent'}`,
-                    background: active ? 'rgba(204,32,32,0.15)' : 'transparent',
+                    background: active ? 'rgba(204,32,32,0.10)' : 'transparent',
                     transition: 'all .15s',
                   }}>
                     {item.label}
                   </Link>
-                  <div style={{ height: '1px', background: 'rgba(255,255,255,0.07)', margin: '0 12px' }} />
+                  <div style={{ height: '1px', background: 'rgba(0,0,0,0.07)', margin: '0 12px' }} />
                 </div>
               );
             })}
@@ -94,35 +95,35 @@ export default function Sidebar() {
       {/* User section */}
       <div style={{
         padding: '14px 18px',
-        borderTop: '1px solid rgba(255,255,255,0.08)',
+        borderTop: '1px solid var(--sidebar-border)',
         flexShrink: 0,
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+        <Link href="/account" style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px', textDecoration: 'none' }}>
           <div style={{
             width: '36px', height: '36px', borderRadius: '50%', flexShrink: 0,
-            background: 'rgba(204,32,32,0.2)',
-            border: '1px solid rgba(204,32,32,0.4)',
+            background: 'rgba(204,32,32,0.12)',
+            border: '1px solid rgba(204,32,32,0.3)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '12px', fontWeight: 700, color: '#ff6b6b',
+            fontSize: '12px', fontWeight: 700, color: '#a01818',
           }}>{initials}</div>
 
           <div style={{ minWidth: 0 }}>
             <div style={{
-              fontSize: '13px', fontWeight: 600, color: '#f0f0f0',
+              fontSize: '13px', fontWeight: 600, color: 'var(--sidebar-text)',
               whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
             }}>{displayName}</div>
             {role && (
-              <div style={{ fontSize: '11px', color: '#888888', marginTop: '1px' }}>{role}</div>
+              <div style={{ fontSize: '11px', color: 'var(--sidebar-text-muted)', marginTop: '1px' }}>{role}</div>
             )}
           </div>
-        </div>
+        </Link>
 
         <button onClick={logout} style={{
           width: '100%', padding: '8px 0',
           background: 'transparent',
           border: '1px solid rgba(204,32,32,0.3)',
           borderRadius: '6px',
-          color: '#ff9999', fontSize: '12px', fontWeight: 600,
+          color: '#a01818', fontSize: '12px', fontWeight: 600,
           cursor: 'pointer', fontFamily: "'Sora', sans-serif",
           letterSpacing: '0.5px',
         }}>

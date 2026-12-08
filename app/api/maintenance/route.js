@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import dbConnect from '@/lib/dbConnect'
 import Maintenance from '@/models/Maintenance'
+import { addMonths, warrantyFields } from '@/lib/warranty'
 
 // Adds exactly 6 calendar months to a date (matches the visit-history tab's logic)
 function addSixMonths(date) {
@@ -31,8 +32,7 @@ export async function GET(request) {
       const daysUntilNextVisit = c.nextVisitDate
         ? Math.ceil((new Date(c.nextVisitDate) - today) / (1000 * 60 * 60 * 24))
         : null
-      const warrantyStatus = (c.visitCount || 0) <= 2 ? 'free' : 'berbayar'
-      return { ...c, daysUntilNextVisit, warrantyStatus }
+      return { ...c, daysUntilNextVisit, ...warrantyFields(c, today) }
     }).filter(c => {
       if (reminder === 'true') {
         return c.daysUntilNextVisit !== null && c.daysUntilNextVisit <= 14
@@ -54,6 +54,8 @@ export async function POST(request) {
 
     if (body.lastVisitDate && !body.nextVisitDate) {
       body.nextVisitDate = addSixMonths(body.lastVisitDate)
+    } else if (body.bastDate && !body.nextVisitDate) {
+      body.nextVisitDate = addMonths(body.bastDate, 6)
     }
 
     const customer = await Maintenance.create(body)
