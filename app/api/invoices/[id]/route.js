@@ -4,6 +4,9 @@ import Invoice from '@/models/Invoice'
 import Product from '@/models/Product'
 import StockMovement from '@/models/StockMovement'
 import mongoose from 'mongoose'
+import { getSession } from '@/lib/session'
+
+const PAYMENT_STATUS_ROLES = ['after_sales_1', 'after_sales_2', 'admin', 'admin_backup']
 
 const escapeRegex = (s = '') => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -31,6 +34,13 @@ export async function PATCH(req, { params }) {
 
   const invoice = await Invoice.findById(id)
   if (!invoice) return NextResponse.json({ success: false }, { status: 404 })
+
+  if (body.status !== undefined && body.status !== invoice.status) {
+    const session = await getSession()
+    if (!PAYMENT_STATUS_ROLES.includes(session?.role)) {
+      return NextResponse.json({ error: 'Only After Sales can change invoice status.' }, { status: 403 })
+    }
+  }
 
   if (body.items) {
     body.items = body.items.map((item, idx) => ({

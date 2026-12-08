@@ -6,6 +6,7 @@ import {
   generateQuotationPDFHTML as generatePDFHTML,
   generateInvoicePDFHTML as generateInvoiceHTML,
 } from '@/lib/pdfTemplates'
+import { useAuth } from '@/context/AuthContext'
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 function fmt(d) {
@@ -35,6 +36,15 @@ function addMonths(dateStr, months) {
   const d = new Date(dateStr)
   d.setMonth(d.getMonth() + months)
   return d.toISOString().slice(0, 10)
+}
+function paymentPillStyle(status) {
+  return {
+    display: 'inline-block', padding: '4px 10px', borderRadius: '20px',
+    fontSize: '0.73rem', fontWeight: 600, border: '1px solid',
+    background: status === 'Paid' ? '#f0fdf4' : status === 'Sent' ? '#eff6ff' : status === 'Cancelled' ? '#fef2f2' : '#f9fafb',
+    color: status === 'Paid' ? '#16a34a' : status === 'Sent' ? '#2563eb' : status === 'Cancelled' ? '#dc2626' : '#6b7280',
+    borderColor: status === 'Paid' ? '#bbf7d0' : status === 'Sent' ? '#bfdbfe' : status === 'Cancelled' ? '#fecaca' : '#e5e7eb',
+  }
 }
 
 // ── Catalog Product Picker Modal ──────────────────────────────────────────────
@@ -239,7 +249,9 @@ export default function ClientDetailPage() {
   const { id }       = useParams()
   const router       = useRouter()
   const searchParams = useSearchParams()
+  const { user }     = useAuth()
   const initialTab   = searchParams.get('tab') || 'overview'
+  const canEditPayment = ['after_sales_1', 'after_sales_2', 'admin', 'admin_backup'].includes(user?.role)
 
   const [activeTab, setActiveTab]   = useState(initialTab)
   const [customer, setCustomer]     = useState(null)
@@ -305,16 +317,21 @@ export default function ClientDetailPage() {
     const c    = json.data || json
     setCustomer(c)
     setEditForm({
-      customerName: c.customerName || '',
-      phone:        c.phone        || '',
-      address:      c.address      || '',
-      kota:         c.kota         || '',
-      unitType:     c.unitType     || '',
-      serialNumber: c.serialNumber || '',
-      status:       c.status       || 'New',
-      notes:        c.notes        || '',
-      perihal:      c.perihal      || '',
-      bastDate:     c.bastDate ? new Date(c.bastDate).toISOString().slice(0, 10) : '',
+      customerName:   c.customerName || '',
+      phone:          c.phone        || '',
+      email:          c.email        || '',
+      address:        c.address      || '',
+      kota:           c.kota         || '',
+      wilayah:        c.wilayah      || '',
+      unitType:       c.unitType     || '',
+      serialNumber:   c.serialNumber || '',
+      status:         c.status       || 'New',
+      notes:          c.notes        || '',
+      perihal:        c.perihal      || '',
+      bastDate:       c.bastDate       ? new Date(c.bastDate).toISOString().slice(0, 10) : '',
+      warrantyExpiry: c.warrantyExpiry ? new Date(c.warrantyExpiry).toISOString().slice(0, 10) : '',
+      lastVisitDate:  c.lastVisitDate  ? new Date(c.lastVisitDate).toISOString().slice(0, 10) : '',
+      nextVisitDate:  c.nextVisitDate  ? new Date(c.nextVisitDate).toISOString().slice(0, 10) : '',
     })
     setComments(c.comments     || [])
     setVisits(c.visitHistory   || [])
@@ -383,11 +400,20 @@ export default function ClientDetailPage() {
   }
 
   async function saveEdit() {
-    await fetch(`/api/maintenance/${id}`, {
+    const payload = { ...editForm }
+    ;['bastDate', 'warrantyExpiry', 'lastVisitDate', 'nextVisitDate'].forEach(key => {
+      if (!payload[key]) payload[key] = null
+    })
+    const res = await fetch(`/api/maintenance/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(editForm),
+      body: JSON.stringify(payload),
     })
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}))
+      alert(json.error || 'Failed to save customer')
+      return
+    }
     setEditing(false)
     fetchCustomer()
   }
@@ -594,11 +620,15 @@ export default function ClientDetailPage() {
   }
 
   async function updateQuotationStatus(quotId, status) {
-    await fetch(`/api/quotations/${quotId}`, {
+    const res = await fetch(`/api/quotations/${quotId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
     })
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}))
+      alert(json.error || 'Failed to update status')
+    }
     fetchQuotations()
   }
 
@@ -785,11 +815,15 @@ export default function ClientDetailPage() {
   }
 
   async function updateInvoiceStatus(invId, status) {
-    await fetch(`/api/invoices/${invId}`, {
+    const res = await fetch(`/api/invoices/${invId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
     })
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}))
+      alert(json.error || 'Failed to update status')
+    }
     fetchInvoices()
   }
   async function deleteInvoice(invId) {
@@ -918,20 +952,31 @@ export default function ClientDetailPage() {
                 {[
                   { label: 'NAME',   field: 'customerName' },
                   { label: 'PHONE',  field: 'phone' },
-                  { label: 'EMAIL',  field: null },
+                  { label: 'EMAIL',  field: 'email' },
                   { label: 'KOTA',   field: 'kota' },
+                  { label: 'WILAYAH',field: 'wilayah' },
                   { label: 'ADDRESS',field: 'address' },
                   { label: 'UNIT',   field: 'unitType' },
                   { label: 'SERIAL', field: 'serialNumber' },
                   { label: 'BAST DATE (HANDOVER)', field: 'bastDate', type: 'date' },
-                  { label: 'PERIHAL',field: 'perihal' },
+                  { label: 'WARRANTY UNTIL', field: 'warrantyExpiry', type: 'date' },
+                  { label: 'LAST VISIT', field: 'lastVisitDate', type: 'date' },
+                  { label: 'NEXT VISIT', field: 'nextVisitDate', type: 'date' },
+                  { label: 'PERIHAL', field: 'perihal' },
+                  { label: 'NOTES', field: 'notes', type: 'textarea' },
                 ].map(({ label, field, type }) => (
                   <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #f3f4f6' }}>
                     <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#9ca3af', letterSpacing: '0.08em' }}>{label}</span>
                     {editing && field ? (
-                      <input type={type || 'text'} value={editForm[field] || ''}
-                        onChange={e => setEditForm({ ...editForm, [field]: e.target.value })}
-                        style={{ border: '1px solid #e5e7eb', borderRadius: '6px', padding: '4px 8px', fontSize: '0.82rem', color: '#111', textAlign: 'right', width: '55%' }} />
+                      type === 'textarea' ? (
+                        <textarea rows={2} value={editForm[field] || ''}
+                          onChange={e => setEditForm({ ...editForm, [field]: e.target.value })}
+                          style={{ border: '1px solid #e5e7eb', borderRadius: '6px', padding: '4px 8px', fontSize: '0.82rem', color: '#111', width: '55%', fontFamily: 'inherit' }} />
+                      ) : (
+                        <input type={type || 'text'} value={editForm[field] || ''}
+                          onChange={e => setEditForm({ ...editForm, [field]: e.target.value })}
+                          style={{ border: '1px solid #e5e7eb', borderRadius: '6px', padding: '4px 8px', fontSize: '0.82rem', color: '#111', textAlign: 'right', width: '55%' }} />
+                      )
                     ) : (
                       <span style={{ fontSize: '0.85rem', color: field ? '#111' : '#9ca3af', fontWeight: field ? 500 : 400 }}>
                         {field ? (type === 'date' ? fmt(customer[field]) : (customer[field] || '—')) : '—'}
@@ -945,7 +990,6 @@ export default function ClientDetailPage() {
                   { label: 'WARRANTY',       value: customer.warrantyStatus === 'free'
                     ? `Free · ${customer.freeVisitsRemaining ?? 0} visit(s) left`
                     : 'Paid / Berbayar' },
-                  { label: 'WARRANTY UNTIL', value: fmt(customer.warrantyExpiry) },
                   { label: 'LAST VISIT',     value: fmt(customer.lastVisitDate) },
                   { label: 'NEXT VISIT',     value: fmt(customer.nextVisitDate) },
                   { label: 'STATUS',         value: customer.status },
@@ -1467,19 +1511,16 @@ export default function ClientDetailPage() {
                           </td>
                           {/* STATUS */}
                           <td style={{ padding: '13px 16px' }}>
-                            <select
-                              value={q.status || 'Draft'}
-                              onChange={e => updateQuotationStatus(q._id, e.target.value)}
-                              style={{
-                                padding: '4px 10px', borderRadius: '20px', fontSize: '0.73rem',
-                                fontWeight: 600, border: '1px solid', cursor: 'pointer',
-                                fontFamily: "'Sora', sans-serif",
-                                background: q.status === 'Paid' ? '#f0fdf4' : q.status === 'Sent' ? '#eff6ff' : q.status === 'Cancelled' ? '#fef2f2' : '#f9fafb',
-                                color: q.status === 'Paid' ? '#16a34a' : q.status === 'Sent' ? '#2563eb' : q.status === 'Cancelled' ? '#dc2626' : '#6b7280',
-                                borderColor: q.status === 'Paid' ? '#bbf7d0' : q.status === 'Sent' ? '#bfdbfe' : q.status === 'Cancelled' ? '#fecaca' : '#e5e7eb',
-                              }}>
-                              {['Draft', 'Sent', 'Paid', 'Cancelled'].map(s => <option key={s}>{s}</option>)}
-                            </select>
+                            {canEditPayment ? (
+                              <select
+                                value={q.status || 'Draft'}
+                                onChange={e => updateQuotationStatus(q._id, e.target.value)}
+                                style={{ ...paymentPillStyle(q.status), cursor: 'pointer', fontFamily: "'Sora', sans-serif" }}>
+                                {['Draft', 'Sent', 'Paid', 'Cancelled'].map(s => <option key={s}>{s}</option>)}
+                              </select>
+                            ) : (
+                              <span style={paymentPillStyle(q.status)}>{q.status || 'Draft'}</span>
+                            )}
                           </td>
                           {/* ACTIONS */}
                           <td style={{ padding: '13px 16px' }}>
@@ -1814,19 +1855,16 @@ export default function ClientDetailPage() {
                         </span>
                       </td>
                       <td style={{ padding: '13px 16px' }}>
-                        <select
-                          value={inv.status || 'Draft'}
-                          onChange={e => updateInvoiceStatus(inv._id, e.target.value)}
-                          style={{
-                            padding: '4px 10px', borderRadius: '20px', fontSize: '0.73rem',
-                            fontWeight: 600, border: '1px solid', cursor: 'pointer',
-                            fontFamily: "'Sora', sans-serif",
-                            background: inv.status === 'Paid' ? '#f0fdf4' : inv.status === 'Sent' ? '#eff6ff' : inv.status === 'Cancelled' ? '#fef2f2' : '#f9fafb',
-                            color: inv.status === 'Paid' ? '#16a34a' : inv.status === 'Sent' ? '#2563eb' : inv.status === 'Cancelled' ? '#dc2626' : '#6b7280',
-                            borderColor: inv.status === 'Paid' ? '#bbf7d0' : inv.status === 'Sent' ? '#bfdbfe' : inv.status === 'Cancelled' ? '#fecaca' : '#e5e7eb',
-                          }}>
-                          {['Draft', 'Sent', 'Paid', 'Cancelled'].map(s => <option key={s}>{s}</option>)}
-                        </select>
+                        {canEditPayment ? (
+                          <select
+                            value={inv.status || 'Draft'}
+                            onChange={e => updateInvoiceStatus(inv._id, e.target.value)}
+                            style={{ ...paymentPillStyle(inv.status), cursor: 'pointer', fontFamily: "'Sora', sans-serif" }}>
+                            {['Draft', 'Sent', 'Paid', 'Cancelled'].map(s => <option key={s}>{s}</option>)}
+                          </select>
+                        ) : (
+                          <span style={paymentPillStyle(inv.status)}>{inv.status || 'Draft'}</span>
+                        )}
                       </td>
                       <td style={{ padding: '13px 16px' }}>
                         <div style={{ display: 'flex', gap: '6px' }}>

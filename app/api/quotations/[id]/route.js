@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server'
 import dbConnect from '@/lib/dbConnect'
 import Quotation from '@/models/Quotation'
 import mongoose from 'mongoose'
+import { getSession } from '@/lib/session'
+
+const PAYMENT_STATUS_ROLES = ['after_sales_1', 'after_sales_2', 'admin', 'admin_backup']
 
 export async function GET(req, { params }) {
   await dbConnect()
@@ -18,6 +21,13 @@ export async function PATCH(req, { params }) {
 
   const q = await Quotation.findById(id)
   if (!q) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+
+  if (body.status !== undefined && body.status !== q.status) {
+    const session = await getSession()
+    if (!PAYMENT_STATUS_ROLES.includes(session?.role)) {
+      return NextResponse.json({ error: 'Only After Sales can change quotation status.' }, { status: 403 })
+    }
+  }
 
   const contentChange = body.items !== undefined || body.discount !== undefined || body.ppnPercent !== undefined
   if (contentChange && !['Draft', 'Sent'].includes(q.status)) {
