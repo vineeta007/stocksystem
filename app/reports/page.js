@@ -240,6 +240,55 @@ function buildReport(tab, { products, customers, quotations, movements }) {
   return { columns: [], rows: [] };
 }
 
+/* ---------------- Filters ---------------- */
+
+function statusOfRow(tab, row) {
+  if (tab === 'products') return statusOf(row.raw)
+  if (tab === 'visits') {
+    const w = row.raw?.visit?.warranty
+    return w === 'free' ? 'Free' : w === 'paid' ? 'Paid' : ''
+  }
+  if (tab === 'paid') return 'Paid'
+  if (tab === 'pending') return row.cells[6] || ''
+  if (tab === 'stock') return row.raw?.type || ''
+  return row.raw?.status || ''
+}
+
+function dateOfRow(tab, row) {
+  if (tab === 'visits') return row.raw?.visit?.date
+  if (tab === 'quotations' || tab === 'paid') return row.raw?.quoteDate
+  if (tab === 'customers' || tab === 'pending') return row.raw?.nextVisitDate
+  if (tab === 'stock') return row.raw?.date
+  return null
+}
+
+function monthKeyOf(value) {
+  const date = new Date(value)
+  if (!value || isNaN(date)) return '__none__'
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+}
+
+function monthLabelOf(key) {
+  if (key === '__none__') return 'No date'
+  const [year, month] = key.split('-')
+  return new Date(Number(year), Number(month) - 1, 1).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
+}
+
+function applyFilters(report, tab, { text, status, month }) {
+  const needle = text.trim().toLowerCase()
+  return {
+    ...report,
+    rows: report.rows.filter((row) => {
+      if (needle && !row.cells.join(' ').toLowerCase().includes(needle)) return false
+      const rowStatus = statusOfRow(tab, row)
+      if (status === '__blank__' && rowStatus) return false
+      if (status && status !== '__blank__' && rowStatus !== status) return false
+      if (month && monthKeyOf(dateOfRow(tab, row)) !== month) return false
+      return true
+    }),
+  }
+}
+
 /* ---------------- Generic table ---------------- */
 
 function ReportTable({ report, tab, selected, toggleRow, toggleAll, emptyText }) {
@@ -311,6 +360,9 @@ export default function ReportsPage() {
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState(null);
   const [selected, setSelected] = useState({});
+  const [filterText, setFilterText] = useState('');
+  const [filterStatus, setFilterStatus] = useState('');
+  const [filterMonth, setFilterMonth] = useState('');
 
   async function fetchData(isBackground = false) {
     if (!isBackground) setLoading(true);
@@ -368,7 +420,19 @@ export default function ReportsPage() {
     () => ({ products, customers, quotations, movements }),
     [products, customers, quotations, movements]
   );
-  const report = useMemo(() => buildReport(tab, data), [tab, data]);
+  const baseReport = useMemo(() => buildReport(tab, data), [tab, data]);
+  const statusOptions = useMemo(
+    () => Array.from(new Set(baseReport.rows.map((r) => statusOfRow(tab, r)))).sort(),
+    [baseReport, tab]
+  );
+  const monthOptions = useMemo(
+    () => Array.from(new Set(baseReport.rows.map((r) => monthKeyOf(dateOfRow(tab, r))))).sort().reverse(),
+    [baseReport, tab]
+  );
+  const report = useMemo(
+    () => applyFilters(baseReport, tab, { text: filterText, status: filterStatus, month: filterMonth }),
+    [baseReport, tab, filterText, filterStatus, filterMonth]
+  );
 
   const toggleRow = (tabKey, id) =>
     setSelected((prev) => {
@@ -406,7 +470,8 @@ export default function ReportsPage() {
       const fresh = await fetchData(true);
       const freshReport = buildReport(tab, fresh);
       const hasSel = hasSelection(selected, tab);
-      const rows = freshReport.rows.filter((r) => !hasSel || selected[`${tab}:${r.id}`]);
+      const filteredReport = applyFilters(freshReport, tab, { text: filterText, status: filterStatus, month: filterMonth });
+      const rows = filteredReport.rows.filter((r) => !hasSel || selected[`${tab}:${r.id}`]);
       const XLSX = await import('xlsx');
       const objects = rows.map((r) => {
         const o = {};
@@ -466,7 +531,8 @@ export default function ReportsPage() {
       const fresh = await fetchData(true);
       const freshReport = buildReport(tab, fresh);
       const hasSel = hasSelection(selected, tab);
-      const rows = freshReport.rows.filter((r) => !hasSel || selected[`${tab}:${r.id}`]);
+      const filteredReport = applyFilters(freshReport, tab, { text: filterText, status: filterStatus, month: filterMonth });
+      const rows = filteredReport.rows.filter((r) => !hasSel || selected[`${tab}:${r.id}`]);
       const { jsPDF } = await import('jspdf');
       const autoTable = (await import('jspdf-autotable')).default;
       const doc = new jsPDF({ orientation: 'landscape' });
@@ -499,7 +565,7 @@ export default function ReportsPage() {
       <div style={{ padding: '16px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {TABS.map((t) => (
-            <TabButton key={t.key} active={tab === t.key} onClick={() => setTab(t.key)}>{t.label}</TabButton>
+            <TabButton key={t.key} active={tab === t.key} onClick={() => { setTab(t.key); setFilterText(''); setFilterStatus(''); setFilterMonth(''); }}>{t.label}</TabButton>
           ))}
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -520,6 +586,40 @@ export default function ReportsPage() {
       <div style={{ padding: '0 24px 40px' }}>
         {loading && <div style={{ color: FAINT, fontSize: 11, padding: '40px 0', textAlign: 'center' }}>Loading…</div>}
         {!loading && error && <div style={{ color: '#e05c5c', fontSize: 11, padding: '40px 0', textAlign: 'center' }}>{error}</div>}
+        {!loading && !error && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+            <input
+              value={filterText}
+              onChange={(e) => setFilterText(e.target.value)}
+              placeholder="Search this report…"
+              style={{ padding: '6px 10px', border: '1px solid #d1ccc0', borderRadius: 4, fontSize: 10, background: '#fff', color: '#111', minWidth: 180 }}
+            />
+            <select
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value)}
+              style={{ padding: '6px 10px', border: '1px solid #d1ccc0', borderRadius: 4, fontSize: 10, background: '#fff', color: '#111' }}>
+              <option value="">All statuses</option>
+              {statusOptions.filter(Boolean).map((s) => <option key={s}>{s}</option>)}
+              {statusOptions.includes('') && <option value="__blank__">No status</option>}
+            </select>
+            {monthOptions.some((m) => m !== '__none__') && (
+              <select
+                value={filterMonth}
+                onChange={(e) => setFilterMonth(e.target.value)}
+                style={{ padding: '6px 10px', border: '1px solid #d1ccc0', borderRadius: 4, fontSize: 10, background: '#fff', color: '#111' }}>
+                <option value="">All months</option>
+                {monthOptions.map((m) => <option key={m} value={m}>{monthLabelOf(m)}</option>)}
+              </select>
+            )}
+            {(filterText || filterStatus || filterMonth) && (
+              <button
+                onClick={() => { setFilterText(''); setFilterStatus(''); setFilterMonth(''); }}
+                style={{ padding: '6px 10px', border: '1px solid #d1ccc0', borderRadius: 4, fontSize: 9, background: 'transparent', color: '#9a2b2b', cursor: 'pointer', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                Reset
+              </button>
+            )}
+          </div>
+        )}
         {!loading && !error && (
           <ReportTable
             report={report}

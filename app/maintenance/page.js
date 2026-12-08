@@ -55,8 +55,9 @@ export default function MaintenancePage() {
   const [search, setSearch]             = useState('')
 
   const [form, setForm] = useState({
-    customerName:'', address:'', kota:'', phone:'', unitType:'',
-    serialNumber:'', bastDate:'', lastVisitDate:'', visitCount:0, status:'New', notes:''
+    customerName:'', address:'', kota:'', wilayah:'', phone:'', email:'', unitType:'',
+    serialNumber:'', bastDate:'', warrantyExpiry:'', lastVisitDate:'', nextVisitDate:'',
+    visitCount:0, status:'New', notes:'', perihal:''
   })
 
   const fetchData = useCallback(async () => {
@@ -92,28 +93,38 @@ export default function MaintenancePage() {
     e.preventDefault()
     const method = editTarget ? 'PATCH' : 'POST'
     const url    = editTarget ? `/api/maintenance/${editTarget._id}` : '/api/maintenance'
-    await fetch(url, { method, headers:{'Content-Type':'application/json'}, body: JSON.stringify(form) })
+    const payload = { ...form }
+    ;['bastDate', 'warrantyExpiry', 'lastVisitDate', 'nextVisitDate'].forEach(key => {
+      if (!payload[key]) payload[key] = null
+    })
+    await fetch(url, { method, headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) })
     setShowForm(false)
     setEditTarget(null)
-    setForm({ customerName:'', address:'', kota:'', phone:'', unitType:'',
-              serialNumber:'', bastDate:'', lastVisitDate:'', visitCount:0, status:'New', notes:'' })
+    setForm({ customerName:'', address:'', kota:'', wilayah:'', phone:'', email:'', unitType:'',
+              serialNumber:'', bastDate:'', warrantyExpiry:'', lastVisitDate:'', nextVisitDate:'',
+              visitCount:0, status:'New', notes:'', perihal:'' })
     fetchData()
   }
 
   function openEdit(c) {
     setEditTarget(c)
     setForm({
-      customerName:  c.customerName  || '',
-      address:       c.address       || '',
-      kota:          c.kota          || '',
-      phone:         c.phone         || '',
-      unitType:      c.unitType      || '',
-      serialNumber:  c.serialNumber  || '',
-      bastDate:      c.bastDate      ? c.bastDate.slice(0,10)      : '',
-      lastVisitDate: c.lastVisitDate ? c.lastVisitDate.slice(0,10) : '',
-      visitCount:    c.visitCount    || 0,
-      status:        c.status        || 'New',
-      notes:         c.notes         || '',
+      customerName:   c.customerName   || '',
+      address:        c.address        || '',
+      kota:           c.kota           || '',
+      wilayah:        c.wilayah        || '',
+      phone:          c.phone          || '',
+      email:          c.email          || '',
+      unitType:       c.unitType       || '',
+      serialNumber:   c.serialNumber   || '',
+      bastDate:       c.bastDate       ? c.bastDate.slice(0,10)       : '',
+      warrantyExpiry: c.warrantyExpiry ? c.warrantyExpiry.slice(0,10) : '',
+      lastVisitDate:  c.lastVisitDate  ? c.lastVisitDate.slice(0,10)  : '',
+      nextVisitDate:  c.nextVisitDate  ? c.nextVisitDate.slice(0,10)  : '',
+      visitCount:     c.visitCount     || 0,
+      status:         c.status         || 'New',
+      notes:          c.notes          || '',
+      perihal:        c.perihal        || '',
     })
     setShowForm(true)
   }
@@ -293,8 +304,14 @@ export default function MaintenancePage() {
               <label>Alamat
                 <input value={form.address} onChange={(e) => setForm({...form, address: e.target.value})} />
               </label>
+              <label>Wilayah
+                <input value={form.wilayah} onChange={(e) => setForm({...form, wilayah: e.target.value})} />
+              </label>
               <label>Telepon
                 <input value={form.phone} onChange={(e) => setForm({...form, phone: e.target.value})} />
+              </label>
+              <label>Email
+                <input type="email" value={form.email} onChange={(e) => setForm({...form, email: e.target.value})} />
               </label>
               <label>Tipe Unit
                 <input value={form.unitType} onChange={(e) => setForm({...form, unitType: e.target.value})} />
@@ -305,8 +322,14 @@ export default function MaintenancePage() {
               <label>Tanggal BAST
                 <input type="date" value={form.bastDate} onChange={(e) => setForm({...form, bastDate: e.target.value})} />
               </label>
+              <label>Garansi Sampai
+                <input type="date" value={form.warrantyExpiry} onChange={(e) => setForm({...form, warrantyExpiry: e.target.value})} />
+              </label>
               <label>Tanggal Kunjungan Terakhir
                 <input type="date" value={form.lastVisitDate} onChange={(e) => setForm({...form, lastVisitDate: e.target.value})} />
+              </label>
+              <label>Kunjungan Berikutnya
+                <input type="date" value={form.nextVisitDate} onChange={(e) => setForm({...form, nextVisitDate: e.target.value})} />
               </label>
               <label>Jumlah Kunjungan
                 <input type="number" min="0" value={form.visitCount} onChange={(e) => setForm({...form, visitCount: parseInt(e.target.value)||0})} />
@@ -317,6 +340,9 @@ export default function MaintenancePage() {
                   <option>Active</option>
                   <option>Inactive</option>
                 </select>
+              </label>
+              <label className="full-width">Perihal
+                <input value={form.perihal} onChange={(e) => setForm({...form, perihal: e.target.value})} />
               </label>
               <label className="full-width">Catatan
                 <textarea value={form.notes} onChange={(e) => setForm({...form, notes: e.target.value})} rows={3} />
